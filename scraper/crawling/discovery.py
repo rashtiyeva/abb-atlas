@@ -44,7 +44,11 @@ def discover_pages(
         if not url or url in seen_urls:
             continue
 
-        parsed_url = urlsplit(url)
+        
+        try:
+           parsed_url = urlsplit(url)
+        except ValueError:
+           continue
 
         if (
             parsed_url.scheme != "https"
