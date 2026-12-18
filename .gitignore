@@ -19,3 +19,6 @@ dist/
 
 # Logs
 *.log
+
+# Scraper data
+data/
