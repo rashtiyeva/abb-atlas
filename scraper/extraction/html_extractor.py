@@ -8,7 +8,6 @@ from scraper.models import ExtractedPage, PageSnapshot
 from scraper.processing.cleaner import clean_dom
 from scraper.processing.deduplicator import deduplicate_dom
 
-
 logger = logging.getLogger(__name__)
 
 INACTIVE_CONTROL_SELECTOR = (

@@ -1,7 +1,6 @@
 import argparse
 import json
 import sys
-
 from collections import Counter
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
