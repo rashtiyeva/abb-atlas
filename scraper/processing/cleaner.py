@@ -1,5 +1,10 @@
 from bs4 import Tag
 
+CALCULATOR_BLOCK_SELECTOR = (
+    '#shared-layout > div > div#hesabla:has([role="slider"]), '
+    '#shared-layout > div > div#spain-section:has([role="slider"])'
+)
+
 NON_CONTENT_SELECTORS = (
     "script",
     "style",
@@ -14,10 +19,16 @@ NON_CONTENT_SELECTORS = (
     'nav[aria-label="breadcrumb"]',
     "#rate-this-page",
     '[id^="app-banner-"]',
+    "#credit-request form",
+    "#debit-card-order form",
 )
 
 
 def clean_dom(root: Tag) -> None:
-    for element in root.select(", ".join(NON_CONTENT_SELECTORS)):
-        if not element.decomposed:
-            element.decompose()
+    for selector in (
+        CALCULATOR_BLOCK_SELECTOR,
+        ", ".join(NON_CONTENT_SELECTORS),
+    ):
+        for element in root.select(selector):
+            if not element.decomposed:
+                element.decompose()

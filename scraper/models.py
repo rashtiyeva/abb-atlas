@@ -30,6 +30,7 @@ class ExtractedPage:
     captured_at: datetime | None = None
     breadcrumbs: tuple[str, ...] = ()
     pdf_links: tuple[str, ...] = ()
+    potentially_missing_sections: int = 0
 
 @dataclass(frozen=True, slots=True)
 class DeduplicatedPage:
