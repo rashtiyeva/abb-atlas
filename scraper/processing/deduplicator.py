@@ -6,7 +6,6 @@ from bs4 import Tag
 
 from scraper.models import DeduplicatedPage, ExtractedPage, Language
 
-
 MOBILE_VARIANT_SELECTOR = '[class~="lg:hidden"]'
 
 DESKTOP_DISPLAY_CLASSES = frozenset({
@@ -38,6 +37,7 @@ type DeduplicationKey = tuple[
     str,
     tuple[str, ...],
     frozenset[str],
+    int,
 ]
 
 
@@ -155,6 +155,7 @@ def deduplicate_documents(
             document.title,
             document.breadcrumbs,
             frozenset(document.pdf_links),
+            document.potentially_missing_sections,
         )
 
         existing = unique.get(key)

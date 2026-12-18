@@ -1,3 +1,4 @@
+import logging
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
@@ -6,6 +7,13 @@ from markdownify import markdownify
 from scraper.models import ExtractedPage, PageSnapshot
 from scraper.processing.cleaner import clean_dom
 from scraper.processing.deduplicator import deduplicate_dom
+
+logger = logging.getLogger(__name__)
+
+INACTIVE_CONTROL_SELECTOR = (
+    '[role="tab"][aria-selected="false"], '
+    'button[aria-expanded="false"]'
+)
 
 BREADCRUMB_SELECTOR = 'nav[aria-label="breadcrumb"]'
 
@@ -91,6 +99,26 @@ def extract_pdf_links(
     return tuple(pdf_links)
 
 
+def count_potentially_missing_sections(root: Tag) -> int:
+    count = 0
+
+    for control in root.select(INACTIVE_CONTROL_SELECTOR):
+        target_ids = control.get("aria-controls")
+
+        if not isinstance(target_ids, str) or not target_ids.strip():
+            count += 1
+            continue
+
+        for target_id in target_ids.split():
+            target = root.find(id=target_id)
+
+            if target is None or not target.get_text(" ", strip=True):
+                count += 1
+                break
+
+    return count
+
+
 def preserve_word_boundaries(root: Tag) -> None:
     for element in root.find_all(INLINE_FORMATTING_TAGS):
         if element.decomposed:
@@ -134,6 +162,16 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
     pdf_links = extract_pdf_links(body, snapshot.page.url)
 
     clean_dom(body)
+
+    potentially_missing_sections = count_potentially_missing_sections(body)
+
+    if potentially_missing_sections:
+        logger.warning(
+            "Potentially incomplete snapshot: %s (%d unresolved controls)",
+            snapshot.page.url,
+            potentially_missing_sections,
+        )
+
     deduplicate_dom(body)
 
     title = extract_title(
@@ -147,6 +185,7 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
     content_markdown = markdownify(
         str(body),
         heading_style="ATX",
+        table_infer_header=True,
     ).strip()
 
     if not content_markdown:
@@ -159,4 +198,5 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
         captured_at=snapshot.captured_at,
         breadcrumbs=breadcrumbs,
         pdf_links=pdf_links,
+        potentially_missing_sections=potentially_missing_sections,
     )

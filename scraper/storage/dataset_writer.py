@@ -34,6 +34,7 @@ def to_dataset_record(
         "content_hash": item.content_hash,
         "pdf_links": list(document.pdf_links),
         "duplicate_urls": list(item.duplicate_urls),
+        "potentially_missing_sections": document.potentially_missing_sections,
     }
 
 
