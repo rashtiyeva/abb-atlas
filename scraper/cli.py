@@ -79,6 +79,12 @@ def main() -> int:
     )
     acquire_parser.add_argument("--limit", type=int, help="Process the first N matched URLs")
 
+    pdfs = subparsers.add_parser("pdfs", help="Find and extract archived PDFs linked by saved HTML")
+    pdfs.add_argument("--limit", type=int, help="Maximum new PDF URLs to process")
+    mode = pdfs.add_mutually_exclusive_group()
+    mode.add_argument("--cached-indexes", action="store_true", help="Use existing indexes only")
+    mode.add_argument("--refresh", action="store_true", help="Refresh PDF indexes")
+
     pdf_parser = subparsers.add_parser("pdf", help="Extract a local PDF to JSONL")
     pdf_parser.add_argument("path", type=Path)
     pdf_parser.add_argument("--url", help="Original PDF URL for citations")
@@ -132,6 +138,11 @@ def main() -> int:
 
         elif args.command == "acquire":
             return int(acquire(config, args.limit) > 0)
+
+        elif args.command == "pdfs":
+            from scraper.crawling.pdfs import process_pdfs
+
+            return process_pdfs(config, args.limit, args.refresh, args.cached_indexes)
 
         elif args.command == "pdf":
             from scraper.extraction.pdf_extractor import extract_pdf
