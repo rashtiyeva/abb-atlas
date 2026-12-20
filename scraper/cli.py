@@ -6,6 +6,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from scraper.config import ScraperConfig
+from scraper.crawling.archives import build_index
 from scraper.crawling.discovery import discover_pages
 from scraper.pipeline import build_dataset_from_snapshots
 
@@ -57,6 +58,16 @@ def main() -> int:
         default=config.raw_dir / "sitemap.xml",
     )
 
+    index_parser = subparsers.add_parser(
+        "index", help="Match sitemap URLs to public archive captures",
+    )
+    index_parser.add_argument(
+        "--sitemap", type=Path, default=config.raw_dir / "sitemap.xml",
+    )
+    index_parser.add_argument(
+        "--refresh", action="store_true", help="Refresh cached archive indexes",
+    )
+
     build_parser = subparsers.add_parser(
         "build",
         help="Build a JSONL dataset from HTML snapshots",
@@ -92,6 +103,16 @@ def main() -> int:
 
             print(f"Total pages: {len(pages)}")
             print(f"Languages: {dict(languages)}")
+
+        elif args.command == "index":
+            report = build_index(args.sitemap, config, args.refresh)
+            print(f"URLs: {report['matched_urls']}/{report['total_urls']}")
+            print(f"Page keys: {report['matched_page_keys']}/{report['total_page_keys']}")
+            print(f"Languages: {dict(report['languages'])}")
+            print(f"Output: {config.raw_dir / 'indexes'}")
+            if report["errors"]:
+                print("Incomplete refresh. See coverage.json and retry.", file=sys.stderr)
+                return 1
 
         elif args.command == "build":
             snapshot_paths = load_manifest(args.manifest)

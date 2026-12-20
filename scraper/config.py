@@ -9,6 +9,12 @@ class ScraperConfig:
     base_url: str = "https://abb-bank.az"
     request_timeout: float = 30.0
     data_dir: Path = PROJECT_ROOT / "data"
+    crawl_collections: tuple[str, ...] = (
+        "CC-MAIN-2026-51",
+        "CC-MAIN-2026-47",
+        "CC-MAIN-2026-43",
+        "CC-MAIN-2026-39",
+    )
 
     @property
     def robots_url(self) -> str:
