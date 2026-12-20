@@ -40,7 +40,6 @@ def _page_content(page):
     tops = [table.bbox[1] for table in tables]
     groups = [[] for _ in range(len(tables) + 1)]
 
-    # Assign each glyph once, using the same midpoint rule as pdfplumber.
     for char in page.chars:
         x = (char["x0"] + char["x1"]) / 2
         y = (char["top"] + char["bottom"]) / 2
