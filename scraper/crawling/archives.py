@@ -145,7 +145,6 @@ def build_index(sitemap: Path, config: ScraperConfig, refresh=False):
         raise ValueError("No archive indexes available")
 
     for records in candidates.values():
-        # CDX timestamps are zero-padded UTC strings (YYYYMMDDhhmmss).
         records.sort(key=lambda item: item["timestamp"], reverse=True)
 
     _write_jsonl(

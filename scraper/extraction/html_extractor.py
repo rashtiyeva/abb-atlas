@@ -4,6 +4,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 from bs4 import BeautifulSoup, Tag
 from markdownify import markdownify
 
+from scraper.extraction.nextjs_extractor import extract_nextjs, merge_nextjs
 from scraper.models import ExtractedPage, PageSnapshot
 from scraper.processing.cleaner import clean_dom
 from scraper.processing.deduplicator import deduplicate_dom
@@ -161,7 +162,9 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
     breadcrumbs = extract_breadcrumbs(body)
     pdf_links = extract_pdf_links(body, snapshot.page.url)
 
+    blocks = extract_nextjs(soup, snapshot.page.page_key)
     clean_dom(body)
+    merge_nextjs(body, blocks)
 
     potentially_missing_sections = count_potentially_missing_sections(body)
 

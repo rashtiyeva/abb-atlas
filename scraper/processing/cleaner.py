@@ -15,6 +15,11 @@ NON_CONTENT_SELECTORS = (
     "img",
     "picture",
     "header#header",
+    "header#js-header",
+    "body > footer",
+    "#js-mobile-app-banner",
+    "#cookies-modal",
+    "#js-new-popup",
     "footer#footer",
     'nav[aria-label="breadcrumb"]',
     "#rate-this-page",
@@ -25,6 +30,11 @@ NON_CONTENT_SELECTORS = (
 
 
 def clean_dom(root: Tag) -> None:
+    for calculator in root.select("section.js-credit-calculator"):
+        for element in calculator.select("h1, h2, h3, p"):
+            calculator.insert_before(element.extract())
+        calculator.decompose()
+
     for selector in (
         CALCULATOR_BLOCK_SELECTOR,
         ", ".join(NON_CONTENT_SELECTORS),
