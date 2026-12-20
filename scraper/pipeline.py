@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 
 from scraper.config import ScraperConfig
@@ -16,6 +17,7 @@ def build_dataset_from_snapshots(
     snapshot_paths: Mapping[str, Path],
     output_path: Path,
     config: ScraperConfig,
+    capture_dates: Mapping[str, datetime] | None = None,
 ) -> int:
     if not snapshot_paths:
         raise ValueError("No HTML snapshots provided")
@@ -35,7 +37,8 @@ def build_dataset_from_snapshots(
         if page is None:
             raise ValueError(f"URL not found in sitemap: {url}")
 
-        snapshot = load_snapshot(page, snapshot_path)
+        captured_at = capture_dates.get(url) if capture_dates else None
+        snapshot = load_snapshot(page, snapshot_path, captured_at)
 
         document = extract_html(snapshot)
 

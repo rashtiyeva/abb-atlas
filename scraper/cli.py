@@ -2,15 +2,18 @@ import argparse
 import json
 import sys
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from scraper.config import ScraperConfig
+from scraper.crawling.acquisition import acquire
+from scraper.crawling.archives import build_index
 from scraper.crawling.discovery import discover_pages
 from scraper.pipeline import build_dataset_from_snapshots
 
 
-def load_manifest(manifest_path: Path) -> dict[str, Path]:
+def load_manifest(manifest_path: Path, dates: dict[str, datetime] | None = None) -> dict[str, Path]:
     data = json.loads(
         manifest_path.read_text(encoding="utf-8-sig")
     )
@@ -21,6 +24,10 @@ def load_manifest(manifest_path: Path) -> dict[str, Path]:
     snapshot_paths: dict[str, Path] = {}
 
     for url, filename in data.items():
+        if isinstance(filename, dict):
+            if dates is not None and filename.get("captured_at"):
+                dates[url] = datetime.fromisoformat(filename["captured_at"])
+            filename = filename.get("file")
         if (
             not isinstance(url, str)
             or not url.strip()
@@ -56,6 +63,21 @@ def main() -> int:
         type=Path,
         default=config.raw_dir / "sitemap.xml",
     )
+
+    index_parser = subparsers.add_parser(
+        "index", help="Match sitemap URLs to public archive captures",
+    )
+    index_parser.add_argument(
+        "--sitemap", type=Path, default=config.raw_dir / "sitemap.xml",
+    )
+    index_parser.add_argument(
+        "--refresh", action="store_true", help="Refresh cached archive indexes",
+    )
+
+    acquire_parser = subparsers.add_parser(
+        "acquire", help="Download archived HTML from the local candidate index",
+    )
+    acquire_parser.add_argument("--limit", type=int, help="Process the first N matched URLs")
 
     build_parser = subparsers.add_parser(
         "build",
@@ -93,14 +115,29 @@ def main() -> int:
             print(f"Total pages: {len(pages)}")
             print(f"Languages: {dict(languages)}")
 
+        elif args.command == "index":
+            report = build_index(args.sitemap, config, args.refresh)
+            print(f"URLs: {report['matched_urls']}/{report['total_urls']}")
+            print(f"Page keys: {report['matched_page_keys']}/{report['total_page_keys']}")
+            print(f"Languages: {dict(report['languages'])}")
+            print(f"Output: {config.raw_dir / 'indexes'}")
+            if report["errors"]:
+                print("Incomplete refresh. See coverage.json and retry.", file=sys.stderr)
+                return 1
+
+        elif args.command == "acquire":
+            return int(acquire(config, args.limit) > 0)
+
         elif args.command == "build":
-            snapshot_paths = load_manifest(args.manifest)
+            dates = {}
+            snapshot_paths = load_manifest(args.manifest, dates)
 
             count = build_dataset_from_snapshots(
                 sitemap_path=args.sitemap,
                 snapshot_paths=snapshot_paths,
                 output_path=args.output,
                 config=config,
+                capture_dates=dates,
             )
 
             print(f"Dataset created: {count} documents")
