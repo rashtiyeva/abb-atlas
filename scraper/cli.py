@@ -79,6 +79,11 @@ def main() -> int:
     )
     acquire_parser.add_argument("--limit", type=int, help="Process the first N matched URLs")
 
+    pdf_parser = subparsers.add_parser("pdf", help="Extract a local PDF to JSONL")
+    pdf_parser.add_argument("path", type=Path)
+    pdf_parser.add_argument("--url", help="Original PDF URL for citations")
+    pdf_parser.add_argument("--output", type=Path)
+
     build_parser = subparsers.add_parser(
         "build",
         help="Build a JSONL dataset from HTML snapshots",
@@ -127,6 +132,13 @@ def main() -> int:
 
         elif args.command == "acquire":
             return int(acquire(config, args.limit) > 0)
+
+        elif args.command == "pdf":
+            from scraper.extraction.pdf_extractor import extract_pdf
+
+            output = args.output or config.processed_dir / "pdfs" / f"{args.path.stem}.jsonl"
+            count = extract_pdf(args.path, output, args.url)
+            print(f"Extracted {count} PDF pages to {output}")
 
         elif args.command == "build":
             dates = {}
