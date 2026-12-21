@@ -96,3 +96,24 @@ def test_legacy_cleanup_preserves_explanation_and_product_terms():
     assert "Loan terms" in result and "How it works" in result
     for noise in ("Menu", "Example", "Navigation", "Cookies", "Popup"):
         assert noise not in result
+
+
+def test_standalone_faq_and_year_tab_fill_missing_content_once():
+    faq = {"trigger": "What  fee?", "content": "<p>No fee.</p>"}
+    sections = [
+        {"groups": [{"items": [faq]}]},
+        {"__component": "ui-sections.key-indicators", "table": {"2023": {"ROA": "3%"}}},
+    ]
+    query = {
+        "dehydratedAt": 1,
+        "state": {"data": {"data": [{"sections": sections}]}},
+        "queryKey": ["strapi", "page", "ferdi/test"],
+    }
+    result = markdown(
+        '<h3><button aria-expanded="false" aria-controls="a">What fee?</button></h3>'
+        '<div id="a"></div>'
+        '<button role="tab" aria-selected="false" aria-controls="t-content-2023">2023</button>'
+        f"<script>self.__next_f.push({json.dumps([1, json.dumps(query)])})</script>"
+    )
+    assert result.count("What fee?") == result.count("No fee.") == 1
+    assert "ROA | 3%" in result

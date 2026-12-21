@@ -1,3 +1,5 @@
+import logging
+import re
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -5,11 +7,13 @@ from pathlib import Path
 from scraper.config import ScraperConfig
 from scraper.crawling.discovery import discover_pages
 from scraper.crawling.fetcher import load_snapshot
-from scraper.extraction.html_extractor import extract_html
+from scraper.extraction.html_extractor import EmptyPageError, extract_html
 from scraper.models import ExtractedPage
 from scraper.processing.deduplicator import deduplicate_documents
 from scraper.processing.normalizer import normalize_page
 from scraper.storage.dataset_writer import write_dataset
+
+logger = logging.getLogger(__name__)
 
 
 def build_dataset_from_snapshots(
@@ -40,11 +44,25 @@ def build_dataset_from_snapshots(
         captured_at = capture_dates.get(url) if capture_dates else None
         snapshot = load_snapshot(page, snapshot_path, captured_at)
 
-        document = extract_html(snapshot)
+        try:
+            document = extract_html(snapshot)
+        except EmptyPageError as error:
+            logger.warning("%s", error)
+            continue
 
         normalized_document = normalize_page(document)
 
+        if page.page_key.startswith("/xeberler/") and re.fullmatch(
+            r"# [^\n]+\s+\d{2}\.\d{2}\.\d{4}",
+            normalized_document.content_markdown,
+        ):
+            logger.info("Skipping news without article text: %s", url)
+            continue
+
         normalized_documents.append(normalized_document)
+
+    if not normalized_documents:
+        raise ValueError("No pages with content after cleaning")
 
     unique_documents = deduplicate_documents(
         normalized_documents
