@@ -16,7 +16,7 @@ def test_archive_index(tmp_path, monkeypatch):
     </urlset>""")
     calls = []
 
-    def respond(client, endpoint):
+    def respond(_client, endpoint):
         request = httpx.Request("GET", endpoint)
         params = request.url.params
         calls.append(endpoint)
@@ -40,7 +40,7 @@ def test_archive_index(tmp_path, monkeypatch):
         }
         return httpx.Response(200, request=request, json=record)
 
-    monkeypatch.setattr(archives.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(archives.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(httpx.Client, "get", respond)
     report = archives.build_index(sitemap, config)
     assert not report["errors"]
@@ -62,7 +62,7 @@ def test_archive_index(tmp_path, monkeypatch):
 
     original = output.read_bytes()
 
-    def fail(*args, **kwargs):
+    def fail(*_args, **_kwargs):
         raise httpx.ReadTimeout("offline")
 
     monkeypatch.setattr(httpx.Client, "get", fail)
