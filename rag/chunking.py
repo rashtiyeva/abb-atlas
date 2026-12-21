@@ -196,6 +196,17 @@ def _table_parts(lines, context, pdf):
         yield prefix + "\n".join(group), start, len(rows)
 
 
+def _is_html_boilerplate(body: str) -> bool:
+    body = body.strip()
+    return bool(
+        re.fullmatch(r"Latest campaigns|\u018fn son kampaniyalar", body, re.IGNORECASE)
+        or (
+            body.startswith("* Topic:")
+            and re.fullmatch(r"(?:\* (?:Topic|Views|Author):\s+[^\n]+\s*)+", body)
+        )
+    )
+
+
 def chunk_document(doc):
     pdf = doc.get("source_type") == "pdf"
     if doc.get("status") == "no_text":
@@ -245,6 +256,13 @@ def chunk_document(doc):
             text = context + body
             parent = f"{doc_id}/{page}/{number}/{extra.get('table_index', '')}"
             count = tokens(text)
+            if (
+                not pdf
+                and kind == "text"
+                and count < MIN_TOKENS
+                and _is_html_boilerplate(body)
+            ):
+                continue
             if count > (TABLE_LIMIT if kind == "table" else MAX_TOKENS):
                 raise ValueError(f"Chunk exceeds token limit in {source}")
             yield {

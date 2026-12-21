@@ -40,8 +40,8 @@ def write_sitemap(path: Path, entries: list[dict[str, str]]) -> None:
         ("/az/ferdi/kreditler", Language.AZ, "/ferdi/kreditler"),
         ("/en/individual/loans/", Language.EN, "/individual/loans"),
         ("/ru/chastnym/", Language.RU, "/chastnym"),
-        ("/ferdi", Language.AZ, "/ferdi"),
-        ("/", Language.AZ, "/"),
+        ("/ferdi", Language.EN, "/ferdi"),
+        ("/", Language.EN, "/"),
     ],
 )
 def test_get_language_and_page_key(path, expected_language, expected_key):

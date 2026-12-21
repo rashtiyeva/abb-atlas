@@ -41,7 +41,9 @@ def discover_pdfs(directory):
             content = script.string or ""
             if "self.__next_f.push" in content:
                 embedded.update(PDF_LINK.findall(content.replace(r"\/", "/")))
-        language, key = get_language_and_page_key(urlsplit(url).path)
+        language, key = get_language_and_page_key(
+            urlsplit(url).path, soup.html.get("lang", "") if soup.html else ""
+        )
         for link in sorted(visible | embedded):
             links[link].append(
                 {

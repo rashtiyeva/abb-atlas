@@ -1,9 +1,11 @@
 import logging
+from dataclasses import replace
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 from bs4 import BeautifulSoup, Tag
 from markdownify import markdownify
 
+from scraper.crawling.discovery import get_language_and_page_key
 from scraper.extraction.nextjs_extractor import extract_nextjs, merge_nextjs
 from scraper.models import ExtractedPage, PageSnapshot
 from scraper.processing.cleaner import clean_dom
@@ -204,8 +206,11 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
     if not content_markdown:
         raise EmptyPageError(f"Empty page content: {snapshot.page.url}")
 
+    language, _ = get_language_and_page_key(
+        urlsplit(snapshot.page.url).path, soup.html.get("lang", "") if soup.html else ""
+    )
     return ExtractedPage(
-        page=snapshot.page,
+        page=replace(snapshot.page, language=language),
         title=title,
         content_markdown=content_markdown,
         captured_at=snapshot.captured_at,
