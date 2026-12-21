@@ -17,14 +17,6 @@ class ScraperConfig:
     )
 
     @property
-    def robots_url(self) -> str:
-        return f"{self.base_url}/robots.txt"
-
-    @property
-    def sitemap_url(self) -> str:
-        return f"{self.base_url}/sitemap.xml"
-
-    @property
     def raw_dir(self) -> Path:
         return self.data_dir / "raw"
 

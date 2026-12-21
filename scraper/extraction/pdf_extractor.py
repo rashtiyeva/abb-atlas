@@ -75,7 +75,6 @@ def extract_pdf(
     captured_at: str | None = None,
     parents: list[dict] | None = None,
 ) -> int:
-    """Write one JSONL record per page, with Markdown and structured table cells."""
     if path.resolve() == output.resolve():
         raise ValueError("Output must differ from the PDF input")
 
