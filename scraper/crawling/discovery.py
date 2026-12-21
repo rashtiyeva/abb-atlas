@@ -10,14 +10,17 @@ SITEMAP_NAMESPACE = {
 }
 
 
-def get_language_and_page_key(path: str) -> tuple[Language, str]:
+def get_language_and_page_key(
+    path: str, html_lang: str = ""
+) -> tuple[Language, str]:
     normalized_path = path.strip("/")
     segments = normalized_path.split("/") if normalized_path else []
 
-    language = Language.AZ
-
     if segments and segments[0] in Language:
         language = Language(segments.pop(0))
+    else:
+        code = html_lang.strip().lower().split("-")[0]
+        language = Language(code) if code in Language else Language.EN
 
     page_key = "/" + "/".join(segments)
 

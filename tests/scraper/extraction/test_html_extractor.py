@@ -121,3 +121,17 @@ def test_rejects_missing_body_and_empty_extracted_content():
 
     with pytest.raises(ValueError, match="Empty page content"):
         extract_html(make_snapshot("<body><script>hidden()</script></body>"))
+
+@pytest.mark.parametrize(
+    ("path", "lang", "expected"),
+    [
+        ("/page", "", Language.EN),
+        ("/page", "az-AZ", Language.AZ),
+        ("/page", "ru", Language.RU),
+        ("/en/page", "az", Language.EN),
+    ],
+)
+def test_html_language_priority(path, lang, expected):
+    page = DiscoveredPage("https://abb-bank.az" + path, Language.EN, "/page")
+    html = f'<html lang="{lang}"><body><p>Details</p></body></html>'
+    assert extract_html(PageSnapshot(page, html)).page.language == expected

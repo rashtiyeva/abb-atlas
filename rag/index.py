@@ -59,21 +59,36 @@ def point_count(client: httpx.Client, collection: str) -> int:
 def index_chunks(
     openai: httpx.Client, qdrant: httpx.Client, collection: str, chunks: list[dict]
 ) -> int:
+    return write_vectors(
+        qdrant, collection, chunks, lambda texts: embed(openai, texts), DIMENSIONS
+    )
+
+
+def write_vectors(
+    qdrant,
+    collection,
+    chunks,
+    encode,
+    dimensions,
+    *,
+    batch_size=BATCH_SIZE,
+    progress=False,
+) -> int:
     path = f"/collections/{collection}"
     response = qdrant.get(path)
     if response.status_code == 404:
         qdrant.put(
-            path, json={"vectors": {"size": DIMENSIONS, "distance": "Cosine"}}
+            path, json={"vectors": {"size": dimensions, "distance": "Cosine"}}
         ).raise_for_status()
     else:
         response.raise_for_status()
         vectors = response.json()["result"]["config"]["params"]["vectors"]
-        if vectors.get("size") != DIMENSIONS or vectors.get("distance") != "Cosine":
+        if vectors.get("size") != dimensions or vectors.get("distance") != "Cosine":
             raise ValueError(f"Incompatible vector configuration in {collection}")
         if point_count(qdrant, collection) == len(chunks):
             return len(chunks)
 
-    for batch in batched(chunks, BATCH_SIZE):
+    for batch_number, batch in enumerate(batched(chunks, batch_size), start=1):
         ids = [chunk["chunk_id"] for chunk in batch]
         response = qdrant.post(
             f"{path}/points", json={"ids": ids, "with_payload": False}
@@ -83,7 +98,9 @@ def index_chunks(
         pending = [chunk for chunk in batch if chunk["chunk_id"] not in indexed]
         if not pending:
             continue
-        vectors = embed(openai, [chunk["text"] for chunk in pending])
+        vectors = encode([chunk["text"] for chunk in pending])
+        if any(len(vector) != dimensions for vector in vectors):
+            raise ValueError(f"Unexpected embedding dimensions in {collection}")
         points = [
             {"id": chunk["chunk_id"], "vector": vector, "payload": chunk}
             for chunk, vector in zip(pending, vectors, strict=True)
@@ -91,6 +108,12 @@ def index_chunks(
         qdrant.put(
             f"{path}/points", params={"wait": "true"}, json={"points": points}
         ).raise_for_status()
+
+        if progress and (batch_number == 1 or batch_number % 10 == 0):
+            print(
+                f"{min(batch_number * batch_size, len(chunks))}/{len(chunks)} checked",
+                flush=True,
+            )
 
     count = point_count(qdrant, collection)
     if count != len(chunks):

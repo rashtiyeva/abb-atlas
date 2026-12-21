@@ -70,3 +70,13 @@ def test_empty_pages_and_short_sections():
     result = chunks("## Details\nAvailable online.\n## Eligibility\nResidents.")
     assert len(result) == 1
     assert "Details" in result[0]["text"] and "Eligibility" in result[0]["text"]
+
+
+def test_skip_standalone_html_boilerplate_before_indexing():
+    assert not chunks("Latest campaigns")
+    assert not chunks("Ən son kampaniyalar")
+    assert not chunks("* Topic:\n  Loan\n* Views:\n  6380")
+    assert chunks("Latest campaigns\n\nLoan fee is zero.")
+    assert chunks("Latest campaigns", source_type="pdf")
+    faq = chunks("## FAQ\n### What is new?\nLatest campaigns")
+    assert faq[0]["metadata"]["content_type"] == "faq"

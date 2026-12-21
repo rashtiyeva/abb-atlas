@@ -23,5 +23,5 @@ def test_pdf_sources_and_duplicate_links(tmp_path):
 
     assert list(links) == [pdf]
     assert [source["found_in"] for source in links[pdf]] == ["link", "script"]
-    assert [source["language"] for source in links[pdf]] == ["az", "ru"]
+    assert [source["language"] for source in links[pdf]] == ["en", "ru"]
     assert {source["page_key"] for source in links[pdf]} == {"/ferdi/card"}

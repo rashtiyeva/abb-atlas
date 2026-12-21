@@ -46,7 +46,7 @@ def test_archive_index(tmp_path, monkeypatch):
     assert not report["errors"]
     assert report["matched_urls"] == report["unmatched_urls"] == 1
     assert report["matched_page_keys"] == report["total_page_keys"] == 1
-    assert report["languages"] == {"az": 1}
+    assert report["languages"] == {"en": 1}
     directory = config.raw_dir / "indexes"
     output = directory / "candidates.jsonl"
     first, second = map(json.loads, output.read_text().splitlines())

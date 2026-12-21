@@ -5,3 +5,5 @@ warcio==1.8.2
 pdfplumber==0.11.11
 tiktoken==0.14.0
 python-dotenv==1.2.4
+fastembed==0.10.0
+rank-bm25==0.2.2
