@@ -15,6 +15,8 @@ NON_CONTENT_SELECTORS = (
     "img",
     "picture",
     "header#header",
+    "body > header.sticky:has(nav)",
+    '.container.grid:has([data-scope="rating-group"])',
     "header#js-header",
     "body > footer",
     "#js-mobile-app-banner",
@@ -30,6 +32,10 @@ NON_CONTENT_SELECTORS = (
 
 
 def clean_dom(root: Tag) -> None:
+    for link in root.select('a:has(.icon-arrow-long.rotate-180), a[href*="/faq/"]'):
+        if link.get_text(strip=True) in {"Back", "Назад", "Geri"}:
+            link.decompose()
+
     for calculator in root.select("section.js-credit-calculator"):
         for element in calculator.select("h1, h2, h3, p"):
             calculator.insert_before(element.extract())

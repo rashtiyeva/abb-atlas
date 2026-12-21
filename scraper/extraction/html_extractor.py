@@ -30,6 +30,10 @@ ALLOWED_PDF_HOSTS = frozenset({
 })
 
 
+class EmptyPageError(ValueError):
+    pass
+
+
 def extract_breadcrumbs(body: Tag) -> tuple[str, ...]:
     navigation = body.select_one(BREADCRUMB_SELECTOR)
 
@@ -62,6 +66,12 @@ def extract_title(
 
     if breadcrumbs:
         return breadcrumbs[-1]
+
+    page_title = body.find_previous("title")
+    if page_title:
+        title = " ".join(page_title.get_text(" ", strip=True).split())
+        if title and title not in {"ABB", "ABB - Müasir, Faydalı, Universal"}:
+            return title
 
     return page_key
 
@@ -192,7 +202,7 @@ def extract_html(snapshot: PageSnapshot) -> ExtractedPage:
     ).strip()
 
     if not content_markdown:
-        raise ValueError(f"Empty page content: {snapshot.page.url}")
+        raise EmptyPageError(f"Empty page content: {snapshot.page.url}")
 
     return ExtractedPage(
         page=snapshot.page,

@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -54,8 +55,6 @@ def test_builds_dataset_end_to_end_from_synthetic_snapshots(tmp_path):
         output_path=output_path,
         config=ScraperConfig(),
     )
-
-    import json
 
     records = [
         json.loads(line)
@@ -133,3 +132,53 @@ def test_pipeline_propagates_malformed_sitemap_and_empty_snapshot_errors(
             output_path=tmp_path / "output.jsonl",
             config=ScraperConfig(),
         )
+
+def test_skips_navigation_only_pages_and_keeps_product_content(tmp_path):
+    product = "https://abb-bank.az/en/product"
+    empty = "https://abb-bank.az/en/empty"
+    sitemap = tmp_path / "sitemap.xml"
+    write_sitemap(sitemap, [product, empty])
+    chrome = (
+        '<a href="/en/faq/credit">Back</a>'
+        '<header class="sticky"><nav>Menu</nav></header>'
+        '<div class="container grid">Rate the page'
+        '<form><div data-scope="rating-group"></div></form></div>'
+        '<a href="/"><span class="icon-arrow-long rotate-180"></span>Back</a>'
+    )
+    paths = {}
+    for url, content in [(product, '<a href="/terms">Terms</a>'), (empty, "")]:
+        path = tmp_path / (url.split("/")[-1] + ".html")
+        path.write_text(
+            f"<html><head><title>Deposit</title></head><body>{chrome}{content}</body></html>",
+            encoding="utf-8",
+        )
+        paths[url] = path
+
+    output = tmp_path / "pages.jsonl"
+    assert build_dataset_from_snapshots(sitemap, paths, output, ScraperConfig()) == 1
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["title"] == "Deposit"
+    assert record["content_markdown"] == "[Terms](/terms)"
+
+
+def test_skips_only_news_with_just_heading_and_date(tmp_path):
+    sitemap = tmp_path / "sitemap.xml"
+    paths = {}
+    for key, text in [
+        ("xeberler/empty", ""),
+        ("xeberler/full", "<p>New rates apply.</p>"),
+        ("campaign", ""),
+    ]:
+        path = tmp_path / (key.split("/")[-1] + ".html")
+        path.write_text(
+            f"<body><h1>{key}</h1><p>10.06.2020</p>{text}</body>",
+            encoding="utf-8",
+        )
+        paths[f"https://abb-bank.az/en/{key}"] = path
+    write_sitemap(sitemap, list(paths))
+    output = tmp_path / "pages.jsonl"
+    assert build_dataset_from_snapshots(sitemap, paths, output, ScraperConfig()) == 2
+    records = output.read_text(encoding="utf-8").splitlines()
+    assert {json.loads(line)["page_key"] for line in records} == {
+        "/xeberler/full", "/campaign"
+    }
