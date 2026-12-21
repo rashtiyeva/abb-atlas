@@ -201,7 +201,6 @@ def main():
     validate_cases(chunks, CASES)
 
     corpus_statistics(chunks)
-    variants = ("baseline", "min_150_text")
     scores = Counter()
     with openai_client() as ai, qdrant_client() as db:
         vectors = embed(ai, [q for _, _, q, *_ in CASES])
@@ -213,33 +212,17 @@ def main():
                 json={
                     "query": vector,
                     "with_payload": True,
-                    "limit": 30,
-                    "filter": {
-                        "must": [
-                            {"key": "metadata.language", "match": {"value": language}}
-                        ]
-                    },
+                    "limit": 5,
                 },
             )
             r.raise_for_status()
             candidates = [x["payload"] for x in r.json()["result"]["points"]]
-            strict = [
-                x
-                for x in candidates
-                if x["metadata"]["content_type"] != "text"
-                or x["metadata"]["token_count"] >= 150
-            ]
-            ranks = [
-                evidence_rank(items[:5], kind, source, terms)
-                for items in (candidates, strict)
-            ]
-            for variant, rank in zip(variants, ranks, strict=True):
-                scores[kind, variant] += rank is not None
-            print(json.dumps([language, kind, question, ranks], ensure_ascii=False))
+            rank = evidence_rank(candidates, kind, source, terms)
+            scores[kind] += rank is not None
+            print(json.dumps([language, kind, question, rank], ensure_ascii=False))
     for kind in ("text", "faq", "table"):
         total = sum(case[1] == kind for case in CASES)
-        for variant in variants:
-            print(f"{kind} {variant} Hit@5: {scores[kind, variant]}/{total}")
+        print(f"{kind} baseline Hit@5: {scores[kind]}/{total}")
 
 
 if __name__ == "__main__":

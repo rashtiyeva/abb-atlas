@@ -234,7 +234,7 @@ def chunk_document(doc):
     metadata.update(doc_id=doc_id, title=title, source_type="pdf" if pdf else "html")
     index = 0
     units = _units(doc["content_markdown"], title)
-    for number, ((kind, path), group) in enumerate(groupby(units, key=lambda x: x[:2])):
+    for (kind, path), group in groupby(units, key=lambda x: x[:2]):
         context = " > ".join([_prefix(title, 70), *path])
         if tokens(context) > 180:
             context = _prefix(title, 70) + " > " + _prefix(path[-1], 100)
@@ -254,7 +254,6 @@ def chunk_document(doc):
             if path and path[-1] in CURRENCIES:
                 extra["currency"] = path[-1]
             text = context + body
-            parent = f"{doc_id}/{page}/{number}/{extra.get('table_index', '')}"
             count = tokens(text)
             if (
                 not pdf
@@ -272,7 +271,6 @@ def chunk_document(doc):
                     metadata,
                     content_type=kind,
                     chunk_index=index,
-                    parent_id=str(uuid5(NAMESPACE_URL, parent)),
                     section=" > ".join(path),
                     token_count=count,
                     **extra,

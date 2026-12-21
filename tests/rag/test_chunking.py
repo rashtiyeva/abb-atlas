@@ -36,7 +36,7 @@ def test_currency_and_rows_survive_table_split():
     rows = [f"| {i} months | {i}% |" for i in range(100)]
     result = chunks("## Insurance\n### AZN\n" + header + "\n" + "\n".join(rows))
     assert len(result) > 1
-    assert len({r["metadata"]["parent_id"] for r in result}) == 1
+    assert {r["metadata"]["table_index"] for r in result} == {0}
     assert all(
         r["metadata"]["currency"] == "AZN" and header in r["text"] for r in result
     )

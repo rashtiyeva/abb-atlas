@@ -42,42 +42,39 @@ def test_bm25_preserves_alphanumeric_bank_codes():
     assert tokenize("CHASUS33XXX, 9,5%, 9.5%") == ["chasus33xxx", "9.5", "9.5"]
 
 
-def test_hybrid_prefers_question_language_then_fills_with_another():
-    chunks = [
-        chunk("en", "DigiDeposit AZN 9.5"),
-        chunk("az", "DigiDeposit AZN 9.5", "az"),
-    ]
-    chunks += [chunk(str(i), f"Unrelated {i}", "ru") for i in range(5)]
-    filters = []
+def test_hybrid_search_includes_all_languages_and_pdf_without_language():
+    chunks = [chunk(lang, "DigiDeposit", lang) for lang in ("en", "az", "ru")]
+    pdf = chunk("pdf", "DigiDeposit")
+    pdf["metadata"].pop("language")
+    pdf["metadata"]["source_type"] = "pdf"
+    chunks.append(pdf)
+    chunks.extend(chunk(str(i), f"Unrelated {i}") for i in range(6))
+    requests = []
 
     def query(request):
-        body = json.loads(request.content)
-        filters.append(body["filter"])
-        i = 0 if "must" in body["filter"] else 1
-        return httpx.Response(
-            200, json={"result": {"points": [{"payload": chunks[i], "score": 0.9}]}}
-        )
+        requests.append(json.loads(request.content))
+        points = [{"payload": item, "score": 0.9} for item in chunks[:4]]
+        return httpx.Response(200, json={"result": {"points": points}})
 
     with httpx.Client(
         transport=httpx.MockTransport(query), base_url="http://qdrant.test"
     ) as db:
         retriever = HybridRetriever(db, "abb", chunks)
-        ranks = retriever.rankings("DigiDeposit 9.5", [0.1], limit=2, language="en")
+        ranks = retriever.rankings("DigiDeposit", [0.1])
         assert not retriever.lexical("missing", 2)
-    assert [r["chunk_id"] for r in ranks["hybrid"]] == ["en", "az"]
-    assert [r["chunk_id"] for r in ranks["bm25"]] == ["en", "az"]
-    assert list(filters[0]) == ["must"]
-    assert list(filters[1]) == ["must_not"]
+    assert requests == [{"query": [0.1], "limit": 15, "with_payload": True}]
+    for results in ranks.values():
+        assert {hit["chunk_id"] for hit in results} == {"en", "az", "ru", "pdf"}
 
 
-def test_hybrid_returns_original_short_chunks_with_parent_ids(monkeypatch):
+def test_hybrid_returns_original_short_chunks(monkeypatch):
     first = chunk("a", "Loan fee is zero.")
     second = chunk("b", "Open a business account.")
     for item in (first, second):
-        item["metadata"].update(doc_id="one", parent_id="terms", token_count=6)
+        item["metadata"].update(doc_id="one", token_count=6)
     retriever = HybridRetriever(None, "abb", [first, second])
-    monkeypatch.setattr(retriever, "dense", lambda *args: [first, second])
-    monkeypatch.setattr(retriever, "lexical", lambda *args: [first])
+    monkeypatch.setattr(retriever, "dense", lambda *_args: [first, second])
+    monkeypatch.setattr(retriever, "lexical", lambda *_args: [first])
     ranks = retriever.rankings("loan fee", [0.1], limit=2)
     assert set(ranks) == {"dense", "bm25", "hybrid"}
     assert ranks["hybrid"] == [

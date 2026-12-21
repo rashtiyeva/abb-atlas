@@ -10,9 +10,10 @@ from rag.config import load_settings
 from rag.index import point_count, qdrant_client, write_vectors
 from rag.retrieval.dense import DIMENSIONS, dense_search, encode, load_corpus
 from rag.retrieval.lexical import LexicalRetriever
+from rag.retrieval.rerank import FINAL_LIMIT, RERANK_CANDIDATES, RETRIEVAL_DEPTH, rerank
 from scraper.config import ScraperConfig
 
-CANDIDATES = 10
+CANDIDATES = 15
 RRF_K = 1
 DEFAULT_INPUT = ScraperConfig().processed_dir / "chunks.jsonl"
 
@@ -40,24 +41,28 @@ class HybridRetriever:
         self.dense = partial(dense_search, qdrant, collection)
         self.lexical = LexicalRetriever(chunks).search
 
-    def rankings(self, question, vector, limit=5, language=None):
+    def rankings(self, question, vector, limit=CANDIDATES, *, depth=CANDIDATES):
         if not question.strip() or limit < 1:
             raise ValueError("Provide a nonempty question and a positive limit")
-        depth = max(CANDIDATES, limit)
-        dense = self.dense(vector, depth, language)
-        bm25 = self.lexical(question, depth, language)
+        depth = max(depth, limit)
+        dense = self.dense(vector, depth)
+        bm25 = self.lexical(question, depth)
         hybrid = reciprocal_rank_fusion(dense, bm25)
-        if language and min(len(dense), len(bm25)) < limit:
-            other_dense = self.dense(vector, depth, language, fallback=True)
-            other_bm25 = self.lexical(question, depth, language, fallback=True)
-            dense += other_dense
-            bm25 += other_bm25
-            hybrid += reciprocal_rank_fusion(other_dense, other_bm25)
         return {
             "dense": dense[:limit],
             "bm25": bm25[:limit],
             "hybrid": hybrid[:limit],
         }
+
+    def search(self, question, vector, limit=FINAL_LIMIT):
+        if not 1 <= limit <= RERANK_CANDIDATES:
+            raise ValueError(
+                f"Reranked limit must be between 1 and {RERANK_CANDIDATES}"
+            )
+        candidates = self.rankings(
+            question, vector, RERANK_CANDIDATES, depth=RETRIEVAL_DEPTH
+        )["hybrid"]
+        return rerank(question, candidates, limit)
 
 
 def main():
@@ -67,8 +72,8 @@ def main():
     commands.add_parser("index")
     search = commands.add_parser("search")
     search.add_argument("question")
-    search.add_argument("--language", choices=("az", "en", "ru"))
-    search.add_argument("--limit", type=int, default=5)
+    search.add_argument("--limit", type=int)
+    search.add_argument("--no-rerank", action="store_true")
     args = parser.parse_args()
     load_settings()
     try:
@@ -90,12 +95,18 @@ def main():
                 raise ValueError(
                     "Run python -m rag.hybrid index for the complete corpus first"
                 )
-            if not args.question.strip() or args.limit < 1:
+            if not args.question.strip() or (args.limit is not None and args.limit < 1):
                 raise ValueError("Provide a nonempty question and a positive limit")
             retriever = HybridRetriever(qdrant, collection, chunks)
-            hits = retriever.rankings(
-                args.question, encode([args.question])[0], args.limit, args.language
-            )["hybrid"]
+            vector = encode([args.question])[0]
+            if args.no_rerank:
+                hits = retriever.rankings(
+                    args.question, vector, args.limit or CANDIDATES
+                )["hybrid"]
+            else:
+                hits = retriever.search(
+                    args.question, vector, args.limit or FINAL_LIMIT
+                )
             print(json.dumps(hits, ensure_ascii=False, indent=2))
     except (OSError, ValueError, RuntimeError, ImportError, httpx.HTTPError) as error:
         parser.exit(1, f"Hybrid retrieval failed: {error}\n")

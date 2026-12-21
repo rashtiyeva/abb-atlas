@@ -38,11 +38,8 @@ def load_corpus(path):
     ), chunks
 
 
-def dense_search(qdrant, collection, vector, limit, language=None, fallback=False):
+def dense_search(qdrant, collection, vector, limit):
     body = {"query": vector, "limit": limit, "with_payload": True}
-    if language:
-        match = {"key": "metadata.language", "match": {"value": language}}
-        body["filter"] = {"must_not" if fallback else "must": [match]}
     response = qdrant.post(f"/collections/{collection}/points/query", json=body)
     response.raise_for_status()
     return [

@@ -15,20 +15,12 @@ class LexicalRetriever:
         self.chunks = chunks
         self.bm25 = BM25Okapi([tokenize(row["text"]) for row in self.chunks])
 
-    def search(self, question, limit, language=None, fallback=False):
+    def search(self, question, limit):
         terms = tokenize(question)
         if not terms:
             return []
         scores = self.bm25.get_scores(terms)
-        candidates = [
-            (i, score)
-            for i, score in enumerate(scores)
-            if score > 0
-            and (
-                language is None
-                or (self.chunks[i]["metadata"].get("language") == language) != fallback
-            )
-        ]
+        candidates = [(i, score) for i, score in enumerate(scores) if score > 0]
         candidates.sort(key=lambda pair: pair[1], reverse=True)
         return [
             {**self.chunks[i], "score": float(score)} for i, score in candidates[:limit]
