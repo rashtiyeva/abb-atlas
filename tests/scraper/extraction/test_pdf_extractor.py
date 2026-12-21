@@ -30,3 +30,9 @@ def test_table_is_inserted_once_between_paragraphs(monkeypatch):
         "| Total |  |\n\n"
         "After"
     )
+
+
+def test_empty_grid_preserves_page_text():
+    grid = SimpleNamespace(bbox=(0, 0, 20, 20), extract=lambda: [[None, "  "], ["", None]])
+    page = SimpleNamespace(find_tables=lambda: [grid], extract_text=lambda: "Terms")
+    assert pdf_extractor._page_content(page) == ("Terms", [])

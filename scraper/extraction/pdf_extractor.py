@@ -34,9 +34,16 @@ def _table_markdown(rows):
 
 def _page_content(page):
     tables = sorted(page.find_tables(), key=lambda t: (t.bbox[1], t.bbox[0]))
+    rows = []
+    populated = []
+    for table in tables:
+        cells = table.extract()
+        if any(value and value.strip() for row in cells for value in row):
+            populated.append(table)
+            rows.append(cells)
+    tables = populated
     if not tables:
         return normalize_markdown(page.extract_text()).strip(), []
-    rows = [table.extract() for table in tables]
     tops = [table.bbox[1] for table in tables]
     groups = [[] for _ in range(len(tables) + 1)]
 
