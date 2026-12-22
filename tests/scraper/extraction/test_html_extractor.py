@@ -109,9 +109,7 @@ def test_counts_potentially_missing_dynamic_sections():
     )
 
     assert count_potentially_missing_sections(soup.body) == 2
-    extracted = extract_html(
-        make_snapshot(str(soup.body))
-    )
+    extracted = extract_html(make_snapshot(str(soup.body)))
     assert extracted.potentially_missing_sections == 2
 
 
@@ -121,6 +119,7 @@ def test_rejects_missing_body_and_empty_extracted_content():
 
     with pytest.raises(ValueError, match="Empty page content"):
         extract_html(make_snapshot("<body><script>hidden()</script></body>"))
+
 
 @pytest.mark.parametrize(
     ("path", "lang", "expected"),

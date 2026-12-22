@@ -63,9 +63,9 @@ def test_record_has_deterministic_ids_hashes_and_optional_fields():
     record = to_dataset_record(item)
     second_record = to_dataset_record(make_item())
 
-    assert record["doc_id"] == sha256(
-        item.document.page.url.encode("utf-8")
-    ).hexdigest()
+    assert (
+        record["doc_id"] == sha256(item.document.page.url.encode("utf-8")).hexdigest()
+    )
     assert record["content_hash"] == calculate_content_hash(
         item.document.content_markdown
     )

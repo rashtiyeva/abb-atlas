@@ -5,14 +5,10 @@ from xml.etree import ElementTree
 from scraper.config import ScraperConfig
 from scraper.models import DiscoveredPage, Language
 
-SITEMAP_NAMESPACE = {
-    "sm": "http://www.sitemaps.org/schemas/sitemap/0.9"
-}
+SITEMAP_NAMESPACE = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
 
-def get_language_and_page_key(
-    path: str, html_lang: str = ""
-) -> tuple[Language, str]:
+def get_language_and_page_key(path: str, html_lang: str = "") -> tuple[Language, str]:
     normalized_path = path.strip("/")
     segments = normalized_path.split("/") if normalized_path else []
 
@@ -47,11 +43,10 @@ def discover_pages(
         if not url or url in seen_urls:
             continue
 
-        
         try:
-           parsed_url = urlsplit(url)
+            parsed_url = urlsplit(url)
         except ValueError:
-           continue
+            continue
 
         if (
             parsed_url.scheme != "https"

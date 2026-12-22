@@ -118,9 +118,7 @@ def test_document_deduplication_tracks_duplicate_urls_and_hashes_content():
     assert len(result) == 1
     assert result[0].document is first
     assert result[0].duplicate_urls == (duplicate.page.url,)
-    assert result[0].content_hash == calculate_content_hash(
-        first.content_markdown
-    )
+    assert result[0].content_hash == calculate_content_hash(first.content_markdown)
 
 
 @pytest.mark.parametrize(
@@ -144,8 +142,7 @@ def test_documents_with_distinct_metadata_remain_separate(changed_fields):
         )
     else:
         changes = {
-            "potentially_missing_sections" if key == "missing_sections" else key:
-            value
+            "potentially_missing_sections" if key == "missing_sections" else key: value
             for key, value in changed_fields.items()
         }
         second = replace(second, **changes)

@@ -16,9 +16,7 @@ def to_dataset_record(
 
     return {
         "schema_version": SCHEMA_VERSION,
-        "doc_id": sha256(
-            document.page.url.encode("utf-8")
-        ).hexdigest(),
+        "doc_id": sha256(document.page.url.encode("utf-8")).hexdigest(),
         "url": document.page.url,
         "page_key": document.page.page_key,
         "language": document.page.language.value,
@@ -27,9 +25,7 @@ def to_dataset_record(
         "content_markdown": document.content_markdown,
         "sitemap_lastmod": document.page.sitemap_lastmod,
         "captured_at": (
-            document.captured_at.isoformat()
-            if document.captured_at
-            else None
+            document.captured_at.isoformat() if document.captured_at else None
         ),
         "content_hash": item.content_hash,
         "pdf_links": list(document.pdf_links),
@@ -61,9 +57,7 @@ def write_dataset(
             for document in documents:
                 record = to_dataset_record(document)
 
-                file.write(
-                    json.dumps(record, ensure_ascii=False) + "\n"
-                )
+                file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
                 count += 1
 
