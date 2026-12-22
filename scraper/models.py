@@ -16,11 +16,13 @@ class DiscoveredPage:
     page_key: str
     sitemap_lastmod: str | None = None
 
+
 @dataclass(frozen=True, slots=True)
 class PageSnapshot:
     page: DiscoveredPage
     html: str
     captured_at: datetime | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class ExtractedPage:
@@ -31,6 +33,7 @@ class ExtractedPage:
     breadcrumbs: tuple[str, ...] = ()
     pdf_links: tuple[str, ...] = ()
     potentially_missing_sections: int = 0
+
 
 @dataclass(frozen=True, slots=True)
 class DeduplicatedPage:

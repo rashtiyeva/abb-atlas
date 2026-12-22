@@ -8,20 +8,36 @@ from scraper.models import DeduplicatedPage, ExtractedPage, Language
 
 MOBILE_VARIANT_SELECTOR = '[class~="lg:hidden"]'
 
-DESKTOP_DISPLAY_CLASSES = frozenset({
-    "lg:block",
-    "lg:flex",
-    "lg:grid",
-    "lg:inline-flex",
-})
+DESKTOP_DISPLAY_CLASSES = frozenset(
+    {
+        "lg:block",
+        "lg:flex",
+        "lg:grid",
+        "lg:inline-flex",
+    }
+)
 
-PROTECTED_TAGS = frozenset({
-    "table", "thead", "tbody", "tfoot", "tr", "td", "th", "form",
-})
+PROTECTED_TAGS = frozenset(
+    {
+        "table",
+        "thead",
+        "tbody",
+        "tfoot",
+        "tr",
+        "td",
+        "th",
+        "form",
+    }
+)
 
-PROTECTED_ROLES = frozenset({
-    "tab", "tablist", "tabpanel", "slider",
-})
+PROTECTED_ROLES = frozenset(
+    {
+        "tab",
+        "tablist",
+        "tabpanel",
+        "slider",
+    }
+)
 
 PROTECTED_SELECTOR = (
     'table, form, [role="tab"], [role="tablist"], '
@@ -51,10 +67,7 @@ def _content_signature(
     if element.name == "a" and element.has_attr("href"):
         links.append(str(element["href"]))
 
-    links.extend(
-        str(link["href"])
-        for link in element.select("a[href]")
-    )
+    links.extend(str(link["href"]) for link in element.select("a[href]"))
 
     return element.name, text, tuple(links)
 
@@ -71,10 +84,7 @@ def _has_protected_content(element: Tag) -> bool:
 def _is_desktop_variant(element: Tag) -> bool:
     classes = set(element.get("class", []))
 
-    return (
-        "hidden" in classes
-        and bool(classes & DESKTOP_DISPLAY_CLASSES)
-    )
+    return "hidden" in classes and bool(classes & DESKTOP_DISPLAY_CLASSES)
 
 
 def remove_responsive_duplicates(root: Tag) -> None:
@@ -145,9 +155,7 @@ def deduplicate_documents(
     unique: dict[DeduplicationKey, DeduplicatedPage] = {}
 
     for document in documents:
-        content_hash = calculate_content_hash(
-            document.content_markdown
-        )
+        content_hash = calculate_content_hash(document.content_markdown)
 
         key = (
             content_hash,
@@ -169,10 +177,7 @@ def deduplicate_documents(
 
         url = document.page.url
 
-        if (
-            url != existing.document.page.url
-            and url not in existing.duplicate_urls
-        ):
+        if url != existing.document.page.url and url not in existing.duplicate_urls:
             unique[key] = replace(
                 existing,
                 duplicate_urls=(*existing.duplicate_urls, url),

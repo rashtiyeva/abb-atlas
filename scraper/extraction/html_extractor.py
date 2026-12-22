@@ -14,22 +14,21 @@ from scraper.processing.deduplicator import deduplicate_dom
 logger = logging.getLogger(__name__)
 
 INACTIVE_CONTROL_SELECTOR = (
-    '[role="tab"][aria-selected="false"], '
-    'button[aria-expanded="false"]'
+    '[role="tab"][aria-selected="false"], button[aria-expanded="false"]'
 )
 
 BREADCRUMB_SELECTOR = 'nav[aria-label="breadcrumb"]'
 
-BREADCRUMB_ITEM_SELECTOR = (
-    'li:not([role="presentation"]):not([aria-hidden="true"])'
-)
+BREADCRUMB_ITEM_SELECTOR = 'li:not([role="presentation"]):not([aria-hidden="true"])'
 
 INLINE_FORMATTING_TAGS = ("strong", "b", "em", "i", "u")
 
-ALLOWED_PDF_HOSTS = frozenset({
-    "abb-bank.az",
-    "cdn.abb-bank.az",
-})
+ALLOWED_PDF_HOSTS = frozenset(
+    {
+        "abb-bank.az",
+        "cdn.abb-bank.az",
+    }
+)
 
 
 class EmptyPageError(ValueError):
@@ -154,12 +153,7 @@ def preserve_word_boundaries(root: Tag) -> None:
         left = element.get_text()
         right = sibling.get_text()
 
-        if (
-            left
-            and right
-            and left[-1].isalnum()
-            and right[0].isalnum()
-        ):
+        if left and right and left[-1].isalnum() and right[0].isalnum():
             element.insert_after(" ")
 
 

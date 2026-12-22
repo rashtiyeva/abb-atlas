@@ -71,9 +71,7 @@ def test_builds_dataset_end_to_end_from_synthetic_snapshots(tmp_path):
     ]
     assert "tracking" not in record["content_markdown"]
     assert "Feedback" not in record["content_markdown"]
-    assert "| M\u00fcdd\u0259t | M\u0259bl\u0259\u011f |" in record[
-        "content_markdown"
-    ]
+    assert "| M\u00fcdd\u0259t | M\u0259bl\u0259\u011f |" in record["content_markdown"]
     assert "3.5 %" in record["content_markdown"]
     assert record["pdf_links"] == ["https://abb-bank.az/docs/terms.pdf"]
     assert record["potentially_missing_sections"] == 1
@@ -97,9 +95,7 @@ def test_pipeline_rejects_snapshot_url_missing_from_sitemap(tmp_path):
     with pytest.raises(ValueError, match="URL not found in sitemap"):
         build_dataset_from_snapshots(
             sitemap_path=sitemap_path,
-            snapshot_paths={
-                "https://abb-bank.az/az/unknown": tmp_path / "unused.html"
-            },
+            snapshot_paths={"https://abb-bank.az/az/unknown": tmp_path / "unused.html"},
             output_path=tmp_path / "output.jsonl",
             config=ScraperConfig(),
         )
@@ -132,6 +128,7 @@ def test_pipeline_propagates_malformed_sitemap_and_empty_snapshot_errors(
             output_path=tmp_path / "output.jsonl",
             config=ScraperConfig(),
         )
+
 
 def test_skips_navigation_only_pages_and_keeps_product_content(tmp_path):
     product = "https://abb-bank.az/en/product"
@@ -180,5 +177,6 @@ def test_skips_only_news_with_just_heading_and_date(tmp_path):
     assert build_dataset_from_snapshots(sitemap, paths, output, ScraperConfig()) == 2
     records = output.read_text(encoding="utf-8").splitlines()
     assert {json.loads(line)["page_key"] for line in records} == {
-        "/xeberler/full", "/campaign"
+        "/xeberler/full",
+        "/campaign",
     }

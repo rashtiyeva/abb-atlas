@@ -24,11 +24,6 @@ def normalize_page(page: ExtractedPage) -> ExtractedPage:
     return replace(
         page,
         title=normalize_inline_text(page.title),
-        content_markdown=normalize_markdown(
-            page.content_markdown
-        ),
-        breadcrumbs=tuple(
-            normalize_inline_text(item)
-            for item in page.breadcrumbs
-        ),
+        content_markdown=normalize_markdown(page.content_markdown),
+        breadcrumbs=tuple(normalize_inline_text(item) for item in page.breadcrumbs),
     )

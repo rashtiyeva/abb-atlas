@@ -90,9 +90,7 @@ def test_discover_pages_ignores_missing_and_blank_locations(tmp_path):
 
     pages = discover_pages(sitemap_path, ScraperConfig())
 
-    assert [page.url for page in pages] == [
-        "https://abb-bank.az/en/cards"
-    ]
+    assert [page.url for page in pages] == ["https://abb-bank.az/en/cards"]
     assert pages[0].language is Language.EN
 
 

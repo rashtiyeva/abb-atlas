@@ -28,10 +28,7 @@ def build_dataset_from_snapshots(
 
     discovered_pages = discover_pages(sitemap_path, config)
 
-    pages_by_url = {
-        page.url: page
-        for page in discovered_pages
-    }
+    pages_by_url = {page.url: page for page in discovered_pages}
 
     normalized_documents: list[ExtractedPage] = []
 
@@ -64,8 +61,6 @@ def build_dataset_from_snapshots(
     if not normalized_documents:
         raise ValueError("No pages with content after cleaning")
 
-    unique_documents = deduplicate_documents(
-        normalized_documents
-    )
+    unique_documents = deduplicate_documents(normalized_documents)
 
     return write_dataset(unique_documents, output_path)
