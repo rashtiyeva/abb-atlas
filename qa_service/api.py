@@ -40,6 +40,7 @@ class SearchResult(BaseModel):
 class ChatResponse(GenerationResult):
     answer_id: str
     conversation_id: str
+    query_preparation_ms: int
     retrieval_ms: int
     reranking_ms: int
     generation_ms: int
@@ -50,6 +51,7 @@ class ChatResponse(GenerationResult):
 async def lifespan(app: FastAPI):
     answer_generator()
     await asyncio.to_thread(storage.initialize_database)
+    await asyncio.to_thread(query.history_encoding)
     url = os.getenv("KNOWLEDGE_BASE_URL", "http://127.0.0.1:8001")
     async with httpx.AsyncClient(base_url=url, timeout=30) as client:
         app.state.knowledge_base = client
@@ -91,6 +93,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     result = None
     generation_started = None
     preparing_query = False
+    query_preparation_ms = 0
     try:
         turns = []
         if body.conversation_id is not None:
@@ -101,7 +104,10 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
             except sqlite3.Error as error:
                 raise HTTPException(503, "Chat storage unavailable") from error
         preparing_query = True
+        query_started = perf_counter() if turns else None
         decision = await query.prepare_query(body.question, turns)
+        if query_started is not None:
+            query_preparation_ms = round((perf_counter() - query_started) * 1000)
         preparing_query = False
         if decision.action == "clarify":
             result = GenerationResult(
@@ -141,7 +147,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         raise HTTPException(502, detail) from error
     finally:
         finished = perf_counter()
-        total_ms = round((finished - started) * 1000)
+        processing_ms = round((finished - started) * 1000)
         generation_ms = (
             round((finished - generation_started) * 1000)
             if generation_started is not None
@@ -158,20 +164,29 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 retrieval_ms=results.retrieval_ms if results else None,
                 reranking_ms=results.reranking_ms if results else None,
                 generation_ms=generation_ms,
-                total_ms=total_ms,
+                total_ms=processing_ms,
             )
         except sqlite3.Error as error:
             logger.error("Could not save interaction request_id=%s", answer_id)
             if result is not None:
                 raise HTTPException(503, "Chat storage unavailable") from error
 
+    completed = perf_counter()
+    total_ms = round((completed - started) * 1000)
+    storage_ms = round((completed - finished) * 1000)
     logger.info(
-        "Chat request_id=%s status=%s total_ms=%d", answer_id, result.status, total_ms
+        "Chat request_id=%s status=%s query_preparation_ms=%d storage_ms=%d total_ms=%d",
+        answer_id,
+        result.status,
+        query_preparation_ms,
+        storage_ms,
+        total_ms,
     )
     return ChatResponse(
         **result.model_dump(),
         answer_id=answer_id,
         conversation_id=conversation_id,
+        query_preparation_ms=query_preparation_ms,
         retrieval_ms=results.retrieval_ms if results else 0,
         reranking_ms=results.reranking_ms if results else 0,
         generation_ms=generation_ms or 0,
