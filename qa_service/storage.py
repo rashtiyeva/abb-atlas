@@ -1,0 +1,71 @@
+import json
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+
+from qa_service.generation import GenerationResult
+
+DATABASE = Path(__file__).resolve().parents[1] / "data" / "qa.sqlite3"
+
+
+def initialize_database() -> None:
+    DATABASE.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DATABASE)) as connection:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS interactions (
+                interaction_id TEXT PRIMARY KEY NOT NULL,
+                conversation_id TEXT NOT NULL,
+                received_at TEXT NOT NULL,
+                question TEXT NOT NULL,
+                answer TEXT,
+                status TEXT NOT NULL,
+                answer_source TEXT,
+                citations_json TEXT NOT NULL,
+                retrieval_ms INTEGER,
+                reranking_ms INTEGER,
+                generation_ms INTEGER,
+                total_ms INTEGER NOT NULL
+            )
+            """
+        )
+
+
+def save_interaction(
+    *,
+    interaction_id: str,
+    conversation_id: str,
+    received_at: datetime,
+    question: str,
+    result: GenerationResult | None,
+    retrieval_ms: int | None,
+    reranking_ms: int | None,
+    generation_ms: int | None,
+    total_ms: int,
+) -> None:
+    citations = [item.model_dump() for item in result.citations] if result else []
+    with closing(sqlite3.connect(DATABASE)) as connection, connection:
+        connection.execute(
+            """
+            INSERT INTO interactions (
+                interaction_id, conversation_id, received_at, question, answer,
+                status, answer_source, citations_json,
+                retrieval_ms, reranking_ms, generation_ms, total_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                interaction_id,
+                conversation_id,
+                received_at.isoformat(),
+                question,
+                result.answer if result else None,
+                result.status if result else "error",
+                "rag" if citations else None,
+                json.dumps(citations, ensure_ascii=False),
+                retrieval_ms,
+                reranking_ms,
+                generation_ms,
+                total_ms,
+            ),
+        )
