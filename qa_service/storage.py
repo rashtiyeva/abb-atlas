@@ -30,6 +30,29 @@ def initialize_database() -> None:
             )
             """
         )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS interactions_conversation_received
+            ON interactions (conversation_id, received_at DESC)
+            """
+        )
+
+
+def recent_turns(conversation_id: str, limit: int) -> list[tuple[str, str]]:
+    with closing(sqlite3.connect(DATABASE)) as connection:
+        rows = connection.execute(
+            """
+            SELECT question, answer
+            FROM interactions
+            WHERE conversation_id = ?
+              AND status IN ('answered', 'insufficient_evidence', 'needs_clarification')
+              AND answer IS NOT NULL AND trim(answer) <> ''
+            ORDER BY received_at DESC, rowid DESC
+            LIMIT ?
+            """,
+            (conversation_id, limit),
+        ).fetchall()
+    return rows[::-1]
 
 
 def save_interaction(

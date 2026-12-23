@@ -110,3 +110,20 @@ def test_generation_rejects_invalid_citations(monkeypatch, answer, ids, status):
 
     with pytest.raises(ValueError, match="invalid citations"):
         asyncio.run(generation.generate_answer("What is Tam Visa?", [hit()]))
+
+
+def test_generation_keeps_original_question_separate_from_search_question(monkeypatch):
+    call = mock_model(monkeypatch, "Tam Visa is a debit card [1].", [1], "answered")
+
+    asyncio.run(
+        generation.generate_answer(
+            "What about that card?", [hit()], search_question="What is Tam Visa?"
+        )
+    )
+
+    payload = json.loads(call.await_args.args[0][1][1])
+    assert payload["question"] == "What about that card?"
+    assert payload["search_question"] == "What is Tam Visa?"
+    assert [source["text"] for source in payload["sources"]] == [
+        "Tam Visa is a debit card."
+    ]

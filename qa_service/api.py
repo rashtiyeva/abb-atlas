@@ -13,7 +13,7 @@ from langchain_openai.chat_models.base import OpenAIRefusalError
 from openai import APIError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
 
-from qa_service import storage
+from qa_service import query, storage
 from qa_service.generation import GenerationResult, answer_generator, generate_answer
 
 logger = logging.getLogger("uvicorn.error")
@@ -90,21 +90,55 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     results = None
     result = None
     generation_started = None
+    preparing_query = False
     try:
-        results = await search(
-            request.app.state.knowledge_base, body.question, answer_id
-        )
-        generation_started = perf_counter()
-        result = await generate_answer(
-            body.question, [hit.model_dump() for hit in results.hits]
-        )
+        turns = []
+        if body.conversation_id is not None:
+            try:
+                turns = await asyncio.to_thread(
+                    storage.recent_turns, conversation_id, query.HISTORY_PAIRS
+                )
+            except sqlite3.Error as error:
+                raise HTTPException(503, "Chat storage unavailable") from error
+        preparing_query = True
+        decision = await query.prepare_query(body.question, turns)
+        preparing_query = False
+        if decision.action == "clarify":
+            result = GenerationResult(
+                status="needs_clarification",
+                has_enough_evidence=False,
+                answer=decision.text,
+            )
+        else:
+            search_question = (
+                decision.text if decision.action == "search_rewritten" else None
+            )
+            results = await search(
+                request.app.state.knowledge_base,
+                search_question or body.question,
+                answer_id,
+            )
+            generation_started = perf_counter()
+            result = await generate_answer(
+                body.question,
+                [hit.model_dump() for hit in results.hits],
+                search_question=search_question,
+            )
     except APITimeoutError as error:
-        raise HTTPException(504, "Generation timed out") from error
+        detail = (
+            "Query preparation timed out" if preparing_query else "Generation timed out"
+        )
+        raise HTTPException(504, detail) from error
     except OpenAIRefusalError:
-        logger.info("Generation refused request_id=%s", answer_id)
+        logger.info("Model refused request_id=%s", answer_id)
         raise HTTPException(502, "The model declined to answer this request") from None
     except (APIError, ValueError) as error:
-        raise HTTPException(502, "Could not generate a verified answer") from error
+        detail = (
+            "Could not prepare the search query"
+            if preparing_query
+            else "Could not generate a verified answer"
+        )
+        raise HTTPException(502, detail) from error
     finally:
         finished = perf_counter()
         total_ms = round((finished - started) * 1000)
@@ -138,8 +172,8 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         **result.model_dump(),
         answer_id=answer_id,
         conversation_id=conversation_id,
-        retrieval_ms=results.retrieval_ms,
-        reranking_ms=results.reranking_ms,
-        generation_ms=generation_ms,
+        retrieval_ms=results.retrieval_ms if results else 0,
+        reranking_ms=results.reranking_ms if results else 0,
+        generation_ms=generation_ms or 0,
         total_ms=total_ms,
     )
