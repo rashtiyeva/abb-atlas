@@ -91,7 +91,9 @@ def test_chat_through_both_services(database, monkeypatch, question, status, ans
     assert row["status"] == status
     assert row["answer_source"] == ("rag" if ids else None)
     assert json.loads(row["citations_json"]) == body["citations"]
-    for name in ("retrieval_ms", "reranking_ms", "generation_ms", "total_ms"):
+    assert body["query_preparation_ms"] == 0
+    assert body["total_ms"] >= row["total_ms"] >= 0
+    for name in ("retrieval_ms", "reranking_ms", "generation_ms"):
         assert body[name] >= 0
         assert row[name] == body[name]
     model.assert_awaited_once()
@@ -381,3 +383,62 @@ def test_recent_turns_excludes_failed_and_other_conversation_rows(database):
         ("Second", "Please clarify"),
     ]
     assert storage.recent_turns("ours", 1) == [("Second", "Please clarify")]
+
+
+def test_chat_latency_includes_save_and_reports_query_preparation(
+    monkeypatch, database
+):
+    clock = iter([10, 10.01, 10.04, 10.05, 10.09, 10.12])
+    monkeypatch.setattr(qa, "perf_counter", lambda: next(clock))
+    monkeypatch.setattr(storage, "recent_turns", lambda *_: [("Question", "Answer")])
+    monkeypatch.setattr(
+        query,
+        "prepare_query",
+        AsyncMock(
+            return_value=query.QueryDecision(action="search_original", text=None)
+        ),
+    )
+    monkeypatch.setattr(
+        qa,
+        "search",
+        AsyncMock(
+            return_value=qa.SearchResult(hits=[], retrieval_ms=1, reranking_ms=2)
+        ),
+    )
+    monkeypatch.setattr(
+        qa,
+        "generate_answer",
+        AsyncMock(
+            return_value=generation.GenerationResult(
+                status="insufficient_evidence",
+                answer="No evidence.",
+                has_enough_evidence=False,
+            )
+        ),
+    )
+    response = asyncio.run(
+        post_question(
+            "Fees?",
+            httpx.ASGITransport(app=kb.app),
+            conversation_id="17727839-6bb4-43a5-8f73-46ad90c67948",
+        )
+    )
+    body = response.json()
+    assert response.status_code == 200
+    assert body["query_preparation_ms"] == 30
+    assert body["generation_ms"] == 40
+    assert body["total_ms"] == 120
+    stored = database.execute("SELECT total_ms FROM interactions").fetchone()
+    assert stored[0] == 90
+
+
+def test_qa_warms_history_tokenizer_during_startup(monkeypatch):
+    warmed = []
+    monkeypatch.setattr(qa, "answer_generator", lambda: None)
+    monkeypatch.setattr(query, "history_encoding", lambda: warmed.append(True))
+
+    async def start():
+        async with qa.lifespan(qa.app):
+            assert warmed == [True]
+
+    asyncio.run(start())

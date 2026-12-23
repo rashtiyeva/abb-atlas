@@ -28,8 +28,12 @@ def query_model():
     )
 
 
+def history_encoding() -> tiktoken.Encoding:
+    return tiktoken.get_encoding("cl100k_base")
+
+
 def bounded_history(turns: list[tuple[str, str]]) -> list[dict[str, str]]:
-    encoding = tiktoken.get_encoding("cl100k_base")
+    encoding = history_encoding()
     history = []
     for question, answer in reversed(turns[-HISTORY_PAIRS:]):
         turn = {"question": question, "answer": answer}
