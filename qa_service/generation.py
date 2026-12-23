@@ -11,7 +11,9 @@ from pydantic import BaseModel, Field
 
 DEFAULT_MODEL = "gpt-6.1-terra"
 CITATION = re.compile(r"\[(\d+)\]")
-SYSTEM_PROMPT = Path(__file__).with_name("prompt.md").read_text(encoding="utf-8")
+SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "generation.md").read_text(
+    encoding="utf-8"
+)
 
 
 class GeneratedAnswer(BaseModel):
@@ -30,31 +32,37 @@ class Citation(BaseModel):
 
 
 class GenerationResult(BaseModel):
-    status: Literal["answered", "out_of_scope", "insufficient_evidence"]
+    status: Literal[
+        "answered", "out_of_scope", "insufficient_evidence", "needs_clarification"
+    ]
     has_enough_evidence: bool
     answer: str
     citations: list[Citation] = Field(default_factory=list)
 
 
 @lru_cache(maxsize=1)
-def answer_generator():
+def chat_model(max_tokens: int) -> ChatOpenAI:
     load_dotenv(Path(__file__).resolve().parents[1] / ".env", interpolate=False)
-    model = ChatOpenAI(
+    return ChatOpenAI(
         model=os.getenv("OPENAI_GENERATION_MODEL") or DEFAULT_MODEL,
         use_responses_api=True,
         reasoning_effort="none",
-        max_tokens=600,
+        max_tokens=max_tokens,
         timeout=20.0,
         max_retries=0,
         store=False,
     )
-    return model.with_structured_output(
+
+
+@lru_cache(maxsize=1)
+def answer_generator():
+    return chat_model(max_tokens=600).with_structured_output(
         GeneratedAnswer, method="json_schema", strict=True
     )
 
 
 async def generate_answer(
-    question: str, hits: list[dict[str, Any]]
+    question: str, hits: list[dict[str, Any]], *, search_question: str | None = None
 ) -> GenerationResult:
     if not question.strip():
         raise ValueError("Question must not be empty")
@@ -82,14 +90,15 @@ async def generate_answer(
             captured_at=metadata.get("captured_at"),
         )
 
+    payload = {"question": question, "sources": evidence}
+    if search_question is not None:
+        payload["search_question"] = search_question
     response = await answer_generator().ainvoke(
         [
             ("system", SYSTEM_PROMPT),
             (
                 "human",
-                json.dumps(
-                    {"question": question, "sources": evidence}, ensure_ascii=False
-                ),
+                json.dumps(payload, ensure_ascii=False),
             ),
         ]
     )

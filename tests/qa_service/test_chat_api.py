@@ -12,7 +12,7 @@ from langchain_openai.chat_models.base import OpenAIRefusalError
 
 from knowledge_base_service import api as kb
 from qa_service import api as qa
-from qa_service import generation, storage
+from qa_service import generation, query, storage
 
 
 @pytest.fixture(autouse=True)
@@ -165,6 +165,15 @@ def test_chat_groups_questions_by_conversation(database, monkeypatch):
         status="insufficient_evidence", answer="No evidence.", has_enough_evidence=False
     )
     monkeypatch.setattr(qa, "generate_answer", AsyncMock(return_value=result))
+    monkeypatch.setattr(
+        query,
+        "query_model",
+        lambda: SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value=query.QueryDecision(action="search_original", text=None)
+            )
+        ),
+    )
     first = asyncio.run(post_question("Tam Visa?", transport)).json()
     second = asyncio.run(
         post_question("Fees?", transport, conversation_id=first["conversation_id"])
@@ -220,3 +229,155 @@ def test_storage_failure_returns_safe_error(monkeypatch):
     response = asyncio.run(post_question("Fees?", httpx.ASGITransport(app=kb.app)))
     assert response.status_code == 503
     assert response.json() == {"detail": "Chat storage unavailable"}
+
+
+@pytest.mark.parametrize(
+    ("question", "follow_up", "standalone"),
+    [
+        ("What is Tam Visa?", "What is its fee?", "What is the fee for Tam Visa?"),
+        ("Что такое Tam Visa?", "Какая у неё комиссия?", "Какая комиссия у Tam Visa?"),
+        (
+            "Tam Visa nədir?",
+            "Onun komissiyası nə qədərdir?",
+            "Tam Visa komissiyası nə qədərdir?",
+        ),
+    ],
+)
+def test_chat_routes_follow_up_and_topic_change(
+    monkeypatch, question, follow_up, standalone
+):
+    queries = []
+
+    def search_result(request):
+        queries.append(json.loads(request.content)["question"])
+        return httpx.Response(
+            200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
+        )
+
+    transport = httpx.MockTransport(search_result)
+    planner = AsyncMock(
+        side_effect=[
+            query.QueryDecision(action="search_rewritten", text=standalone),
+            query.QueryDecision(action="search_original", text="Do not use this."),
+        ]
+    )
+    monkeypatch.setattr(query, "query_model", lambda: SimpleNamespace(ainvoke=planner))
+    generator = AsyncMock(
+        return_value=generation.GenerationResult(
+            status="insufficient_evidence",
+            answer="Terms are unavailable.",
+            has_enough_evidence=False,
+        )
+    )
+    monkeypatch.setattr(qa, "generate_answer", generator)
+
+    first = asyncio.run(post_question(question, transport))
+    assert first.status_code == 200
+    planner.assert_not_awaited()
+    session = {"conversation_id": first.json()["conversation_id"]}
+    assert (
+        asyncio.run(post_question(follow_up, transport, **session)).status_code == 200
+    )
+    assert (
+        asyncio.run(
+            post_question(
+                "Which mortgage products does ABB offer?", transport, **session
+            )
+        ).status_code
+        == 200
+    )
+
+    assert queries == [question, standalone, "Which mortgage products does ABB offer?"]
+    assert generator.await_args_list[1].args[0] == follow_up
+    assert generator.await_args_list[1].kwargs["search_question"] == standalone
+    first_input = json.loads(planner.await_args_list[0].args[0][1].content)
+    assert first_input["history"] == [
+        {"question": question, "answer": "Terms are unavailable."}
+    ]
+
+
+def test_chat_persists_clarification_and_uses_it_for_next_turn(monkeypatch, database):
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
+        )
+    )
+    generator = AsyncMock(
+        return_value=generation.GenerationResult(
+            status="answered",
+            answer="ABB offers Tam Visa and Tam DigiCard.",
+            has_enough_evidence=True,
+        )
+    )
+    monkeypatch.setattr(qa, "generate_answer", generator)
+    search = AsyncMock(wraps=qa.search)
+    monkeypatch.setattr(qa, "search", search)
+    planner = AsyncMock(
+        side_effect=[
+            query.QueryDecision(action="clarify", text="Which card do you mean?"),
+            query.QueryDecision(
+                action="search_rewritten", text="What are the Tam Visa annual fees?"
+            ),
+        ]
+    )
+    monkeypatch.setattr(query, "query_model", lambda: SimpleNamespace(ainvoke=planner))
+
+    first = asyncio.run(post_question("Which cards are available?", transport))
+    session = {"conversation_id": first.json()["conversation_id"]}
+    second = asyncio.run(
+        post_question("What are its annual fees?", transport, **session)
+    )
+    assert second.status_code == 200
+    assert second.json()["status"] == "needs_clarification"
+    assert second.json()["citations"] == []
+    assert second.json()["has_enough_evidence"] is False
+    assert (
+        second.json()["retrieval_ms"]
+        == second.json()["reranking_ms"]
+        == second.json()["generation_ms"]
+        == 0
+    )
+    search.assert_awaited_once()
+    generator.assert_awaited_once()
+    row = database.execute(
+        "SELECT answer, status, retrieval_ms, generation_ms FROM interactions WHERE interaction_id = ?",
+        (second.json()["answer_id"],),
+    ).fetchone()
+    assert tuple(row) == ("Which card do you mean?", "needs_clarification", None, None)
+
+    third = asyncio.run(post_question("Tam Visa.", transport, **session))
+    assert third.status_code == 200
+    payload = json.loads(planner.await_args.args[0][1].content)
+    assert payload["history"][-1]["answer"] == "Which card do you mean?"
+    assert search.await_args.args[1] == "What are the Tam Visa annual fees?"
+
+
+def test_recent_turns_excludes_failed_and_other_conversation_rows(database):
+    database.executemany(
+        """
+        INSERT INTO interactions (
+            interaction_id, conversation_id, received_at, question, answer, status,
+            citations_json, total_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, '[]', 0)
+        """,
+        [
+            ("1", "ours", "2026-01-01", "First", "First answer", "answered"),
+            ("2", "other", "2026-01-02", "Other", "Other answer", "answered"),
+            ("3", "ours", "2026-01-03", "Failed", None, "error"),
+            ("4", "ours", "2026-01-04", "Weather", "Out of scope", "out_of_scope"),
+            (
+                "5",
+                "ours",
+                "2026-01-05",
+                "Second",
+                "Please clarify",
+                "needs_clarification",
+            ),
+        ],
+    )
+    database.commit()
+    assert storage.recent_turns("ours", 3) == [
+        ("First", "First answer"),
+        ("Second", "Please clarify"),
+    ]
+    assert storage.recent_turns("ours", 1) == [("Second", "Please clarify")]
