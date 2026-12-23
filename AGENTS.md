@@ -12,8 +12,8 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 
 ## Architecture
 
-- Keep archive discovery and downloads in `scraper/crawling`, extraction in `scraper/extraction`, transformations in `scraper/processing`, and persistence in `scraper/storage`.
-- Keep chunking and indexing in `rag`, search and ranking in `rag/retrieval`, and benchmarks in `rag/retrieval/evaluation`. Keep generation separate from retrieval.
+- Keep archive discovery and downloads in `knowledge_base_service/scraper/crawling`, extraction in `knowledge_base_service/scraper/extraction`, transformations in `knowledge_base_service/scraper/processing`, and persistence in `knowledge_base_service/scraper/storage`.
+- Keep chunking and indexing in `knowledge_base_service/rag`, search and ranking in `knowledge_base_service/rag/retrieval`, and benchmarks in `knowledge_base_service/rag/retrieval/evaluation`. Keep the search API in knowledge_base_service and the public chat API and generation in qa_service.
 - Keep CLI modules thin and preserve public contracts. Prefer existing helpers and simple functions. Add abstractions, files, or dependencies only when they solve a concrete requirement.
 - Preserve source metadata, document structure, and tables. Keep embeddings, indexes, and retrieval settings compatible. Justify changes to chunking, retrieval, or ranking with evaluation.
 - Ground generated answers in retrieved evidence and attribute the sources.
@@ -37,7 +37,7 @@ Format changed Python files with Ruff, then run lint, tests, and the diff check 
 
 ```text
 python -m ruff format <changed Python files>
-python -m ruff check rag scraper tests
+python -m ruff check knowledge_base_service qa_service tests
 python -m pytest -q
 git diff --check
 ```
@@ -45,9 +45,9 @@ git diff --check
 When a change can affect search or ranking, run the existing benchmark. It requires the local chunk dataset, a populated Qdrant collection, and the retrieval and reranking models.
 
 ```powershell
-python -m rag.retrieval.evaluation.hybrid --variations --rerank
+python -m knowledge_base_service.rag.retrieval.evaluation.hybrid --variations --rerank
 ```
 
-Audit repository-wide formatting with `python -m ruff format --check rag scraper tests`. Handle existing formatting drift in a formatting-only change before enforcing the full check in CI.
+Audit repository-wide formatting with `python -m ruff format --check knowledge_base_service qa_service tests`. Handle existing formatting drift in a formatting-only change before enforcing the full check in CI.
 
 Report what changed, why, and which checks actually ran. Mention any new dependencies or settings and explain failed or skipped checks and remaining limitations.
