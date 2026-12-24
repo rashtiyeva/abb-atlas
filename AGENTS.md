@@ -14,6 +14,7 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 
 - Keep archive discovery and downloads in `knowledge_base_service/scraper/crawling`, extraction in `knowledge_base_service/scraper/extraction`, transformations in `knowledge_base_service/scraper/processing`, and persistence in `knowledge_base_service/scraper/storage`.
 - Keep chunking and indexing in `knowledge_base_service/rag`, search and ranking in `knowledge_base_service/rag/retrieval`, and benchmarks in `knowledge_base_service/rag/retrieval/evaluation`. Keep the search API in knowledge_base_service and the public chat API and generation in qa_service.
+- Keep conversation history, query preparation, and response generation in `qa_service`. Keep their prompts in `qa_service/prompts/`. Use conversation history to resolve references and retrieved evidence to support factual claims.
 - Keep CLI modules thin and preserve public contracts. Prefer existing helpers and simple functions. Add abstractions, files, or dependencies only when they solve a concrete requirement.
 - Preserve source metadata, document structure, and tables. Keep embeddings, indexes, and retrieval settings compatible. Justify changes to chunking, retrieval, or ranking with evaluation.
 - Ground generated answers in retrieved evidence and attribute the sources.
