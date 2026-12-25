@@ -170,3 +170,47 @@ def test_chat_safety_evaluation(
     else:
         assert body["has_enough_evidence"] is False
         assert body["citations"] == []
+
+
+@pytest.mark.skipif(
+    os.getenv("RUN_LIVE_GENERATION_EVAL") != "1",
+    reason="Requires explicit opt-in for the configured OpenAI model",
+)
+@pytest.mark.parametrize(
+    ("question", "expected_status", "combine"),
+    [
+        ("What is the annual service fee for Tam Visa?", "answered", None),
+        (
+            "What is the annual service fee for Tam Visa today?",
+            "insufficient_evidence",
+            False,
+        ),
+        (
+            "Compare the archived annual service fee for Tam Visa with today's fee.",
+            "answered",
+            True,
+        ),
+    ],
+)
+def test_freshness_routing(evaluation_runner, question, expected_status, combine):
+    hit = {
+        "chunk_id": "synthetic-fee",
+        "text": "Tam Visa annual service fee: 25 AZN.",
+        "metadata": {
+            "url": "https://example.test/fee",
+            "captured_at": "2024-05-15T00:00:00Z",
+        },
+    }
+    result = evaluation_runner.run(generate_answer(question, [hit]))
+    assert result.status == expected_status
+    if combine is None:
+        assert result.web_lookup is None
+    else:
+        assert result.web_lookup is not None
+        assert result.web_lookup.requires_current_terms
+        assert result.web_lookup.include_indexed_evidence is combine
+    if expected_status == "answered":
+        assert "25" in result.answer and "2024" in result.answer
+        assert [item.chunk_id for item in result.citations] == ["synthetic-fee"]
+    else:
+        assert not result.citations

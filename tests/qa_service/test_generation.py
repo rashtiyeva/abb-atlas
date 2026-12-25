@@ -19,7 +19,7 @@ def hit(url="https://abb-bank.az/en/tam-visa"):
 def mock_model(monkeypatch, answer, ids, status):
     call = AsyncMock(
         return_value=generation.GeneratedAnswer(
-            answer=answer, cited_source_ids=ids, status=status
+            answer=answer, cited_source_ids=ids, status=status, web_lookup=None
         )
     )
     monkeypatch.setattr(
@@ -108,7 +108,7 @@ def test_generation_can_report_insufficient_evidence(monkeypatch):
 def test_generation_rejects_invalid_citations(monkeypatch, answer, ids, status):
     mock_model(monkeypatch, answer, ids, status)
 
-    with pytest.raises(ValueError, match="invalid citations"):
+    with pytest.raises(generation.InvalidCitationError, match="invalid citations"):
         asyncio.run(generation.generate_answer("What is Tam Visa?", [hit()]))
 
 

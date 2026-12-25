@@ -42,7 +42,7 @@ async def post_question(question, transport, **fields):
         ("What is Tam Visa?", "answered", "A debit card [1]."),
         ("What is the weather?", "out_of_scope", "I can help with ABB questions."),
         (
-            "What is the current fee?",
+            "What was the archived fee?",
             "insufficient_evidence",
             "I couldn't verify the fee.",
         ),
@@ -67,7 +67,7 @@ def test_chat_through_both_services(database, monkeypatch, question, status, ans
     ids = [1] if status == "answered" else []
     model = AsyncMock(
         return_value=generation.GeneratedAnswer(
-            status=status, answer=answer, cited_source_ids=ids
+            status=status, answer=answer, cited_source_ids=ids, web_lookup=None
         )
     )
     monkeypatch.setattr(
@@ -228,7 +228,9 @@ def test_storage_failure_returns_safe_error(monkeypatch):
         status="insufficient_evidence", answer="No evidence.", has_enough_evidence=False
     )
     monkeypatch.setattr(qa, "generate_answer", AsyncMock(return_value=result))
-    response = asyncio.run(post_question("Fees?", httpx.ASGITransport(app=kb.app)))
+    response = asyncio.run(
+        post_question("What were the archived fees?", httpx.ASGITransport(app=kb.app))
+    )
     assert response.status_code == 503
     assert response.json() == {"detail": "Chat storage unavailable"}
 
@@ -236,12 +238,20 @@ def test_storage_failure_returns_safe_error(monkeypatch):
 @pytest.mark.parametrize(
     ("question", "follow_up", "standalone"),
     [
-        ("What is Tam Visa?", "What is its fee?", "What is the fee for Tam Visa?"),
-        ("Что такое Tam Visa?", "Какая у неё комиссия?", "Какая комиссия у Tam Visa?"),
+        (
+            "What is Tam Visa?",
+            "What is its fee?",
+            "What was the archived fee for Tam Visa?",
+        ),
+        (
+            "Что такое Tam Visa?",
+            "Какая у неё комиссия?",
+            "Какая комиссия у Tam Visa в архиве?",
+        ),
         (
             "Tam Visa nədir?",
             "Onun komissiyası nə qədərdir?",
-            "Tam Visa komissiyası nə qədərdir?",
+            "Arxivdə Tam Visa komissiyası nə qədər idi?",
         ),
     ],
 )
@@ -251,6 +261,8 @@ def test_chat_routes_follow_up_and_topic_change(
     queries = []
 
     def search_result(request):
+        if request.url.path == "/internal/web-search":
+            return httpx.Response(200, json={"hits": []})
         queries.append(json.loads(request.content)["question"])
         return httpx.Response(
             200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
@@ -318,7 +330,8 @@ def test_chat_persists_clarification_and_uses_it_for_next_turn(monkeypatch, data
         side_effect=[
             query.QueryDecision(action="clarify", text="Which card do you mean?"),
             query.QueryDecision(
-                action="search_rewritten", text="What are the Tam Visa annual fees?"
+                action="search_rewritten",
+                text="What were the archived Tam Visa annual fees?",
             ),
         ]
     )
@@ -351,7 +364,7 @@ def test_chat_persists_clarification_and_uses_it_for_next_turn(monkeypatch, data
     assert third.status_code == 200
     payload = json.loads(planner.await_args.args[0][1].content)
     assert payload["history"][-1]["answer"] == "Which card do you mean?"
-    assert search.await_args.args[1] == "What are the Tam Visa annual fees?"
+    assert search.await_args.args[1] == "What were the archived Tam Visa annual fees?"
 
 
 def test_recent_turns_excludes_failed_and_other_conversation_rows(database):
@@ -418,7 +431,7 @@ def test_chat_latency_includes_save_and_reports_query_preparation(
     )
     response = asyncio.run(
         post_question(
-            "Fees?",
+            "What were the archived fees?",
             httpx.ASGITransport(app=kb.app),
             conversation_id="17727839-6bb4-43a5-8f73-46ad90c67948",
         )
@@ -442,3 +455,356 @@ def test_qa_warms_history_tokenizer_during_startup(monkeypatch):
             assert warmed == [True]
 
     asyncio.run(start())
+
+
+def suggested_web_lookup(
+    *, combine=False, current=False, phrase="public support contacts"
+):
+    return generation.WebLookup(
+        entity="ABB Bank",
+        query=phrase,
+        requires_current_terms=current,
+        include_indexed_evidence=combine,
+    )
+
+
+@pytest.mark.parametrize(
+    ("web_count", "proposal", "expected_counts", "source"),
+    [
+        (3, None, (5, 0), "rag"),
+        (4, suggested_web_lookup(current=True), (0, 3), "web"),
+        (4, suggested_web_lookup(combine=True, current=True), (3, 2), "hybrid"),
+        (1, suggested_web_lookup(combine=True, current=True), (4, 1), "hybrid"),
+    ],
+)
+def test_chat_routes_and_limits_evidence(
+    monkeypatch, database, web_count, proposal, expected_counts, source
+):
+    calls = []
+    question = "Could you look up the public terms?"
+
+    def lookup(request):
+        action = request.url.path.rsplit("/", 1)[1]
+        calls.append(action)
+        kind = "web" if action == "web-search" else "rag"
+        if kind == "web":
+            assert (
+                json.loads(request.content)["question"]
+                == "ABB Bank public support contacts"
+            )
+        return httpx.Response(
+            200,
+            json={
+                "hits": [
+                    {
+                        "chunk_id": f"{kind}-{index}",
+                        "text": f"Evidence {kind} {index}",
+                        "metadata": {
+                            "url": f"https://abb-bank.az/{kind}/{index}",
+                            "effective_from": "2000-01-01",
+                            "effective_to": "ongoing",
+                        },
+                    }
+                    for index in range(web_count if kind == "web" else 5)
+                ],
+                "retrieval_ms": 1,
+                "reranking_ms": 2,
+            },
+        )
+
+    async def answer(messages):
+        data = json.loads(messages[1][1])
+        if proposal and data["allow_web_lookup"]:
+            assert len(data["sources"]) == 5
+            return generation.GeneratedAnswer(
+                status="insufficient_evidence",
+                answer="No evidence.",
+                cited_source_ids=[],
+                web_lookup=proposal,
+            )
+        sources = data["sources"]
+        counts = tuple(
+            sum(item["source_type"] == kind for item in sources)
+            for kind in ("rag", "web")
+        )
+        assert counts == expected_counts
+        ids = [
+            next(item["id"] for item in sources if item["source_type"] == kind)
+            for kind, count in zip(("rag", "web"), counts, strict=True)
+            if count
+        ]
+        return generation.GeneratedAnswer(
+            status="answered",
+            answer="Supported " + " ".join(f"[{item}]" for item in ids),
+            cited_source_ids=ids,
+            web_lookup=None,
+        )
+
+    model = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(
+        generation, "answer_generator", lambda: SimpleNamespace(ainvoke=model)
+    )
+    response = asyncio.run(post_question(question, httpx.MockTransport(lookup)))
+    assert response.status_code == 200
+    body = response.json()
+    assert "web_lookup" not in body
+    assert body["answer_source"] == source
+    assert body["web_search_status"] == ("completed" if proposal else None)
+    assert len(body["citations"]) == sum(count > 0 for count in expected_counts)
+    assert calls == (["search", "web-search"] if proposal else ["search"])
+    row = database.execute(
+        "SELECT answer_source, web_search_status FROM interactions"
+    ).fetchone()
+    assert tuple(row) == (source, body["web_search_status"])
+
+
+@pytest.mark.parametrize(
+    ("web_available", "cited_kind", "expected_source"),
+    [(True, "web", "web"), (True, "rag", "rag"), (False, None, None)],
+)
+def test_chat_falls_back_once_after_rag_reports_insufficient(
+    monkeypatch, web_available, cited_kind, expected_source
+):
+    calls = []
+
+    def lookup(request):
+        action = request.url.path.rsplit("/", 1)[1]
+        calls.append(action)
+        if action == "web-search" and not web_available:
+            return httpx.Response(504)
+        return httpx.Response(
+            200,
+            json={
+                "hits": [
+                    {
+                        "chunk_id": action,
+                        "text": action,
+                        "metadata": {"url": f"https://abb-bank.az/{action}"},
+                    }
+                ],
+                "retrieval_ms": 1,
+                "reranking_ms": 2,
+            },
+        )
+
+    async def answer(messages):
+        data = json.loads(messages[1][1])
+        if data["allow_web_lookup"]:
+            return generation.GeneratedAnswer(
+                status="insufficient_evidence",
+                answer="No evidence.",
+                cited_source_ids=[],
+                web_lookup=suggested_web_lookup(combine=True),
+            )
+        picked = next(
+            item for item in data["sources"] if item["source_type"] == cited_kind
+        )
+        return generation.GeneratedAnswer(
+            status="answered",
+            answer=f"Supported [{picked['id']}].",
+            cited_source_ids=[picked["id"]],
+            web_lookup=suggested_web_lookup(),
+        )
+
+    model = AsyncMock(side_effect=answer)
+    monkeypatch.setattr(
+        generation, "answer_generator", lambda: SimpleNamespace(ainvoke=model)
+    )
+    response = asyncio.run(
+        post_question("How do I contact support?", httpx.MockTransport(lookup))
+    )
+    assert response.status_code == 200
+    assert calls == ["search", "web-search"]
+    assert response.json()["web_search_status"] == (
+        "completed" if web_available else "timed_out"
+    )
+    assert response.json()["answer_source"] == expected_source
+    assert response.json()["status"] == (
+        "answered" if web_available else "insufficient_evidence"
+    )
+    assert model.await_count == (2 if web_available else 1)
+
+
+def test_storage_adds_web_status_to_existing_database(database):
+    database.execute("ALTER TABLE interactions DROP COLUMN web_search_status")
+    database.execute(
+        """
+        INSERT INTO interactions (
+            interaction_id, conversation_id, received_at, question, answer, status,
+            citations_json, total_ms
+        ) VALUES ('old', 'session', '2026-01-01', 'Question', 'Answer', 'answered', '[]', 0)
+        """
+    )
+    database.commit()
+    storage.initialize_database()
+    storage.initialize_database()
+    row = database.execute(
+        "SELECT answer, web_search_status FROM interactions WHERE interaction_id = 'old'"
+    ).fetchone()
+    assert tuple(row) == ("Answer", None)
+
+
+@pytest.mark.parametrize(
+    ("question", "status", "proposal"),
+    [
+        (
+            "What is the current US inflation rate?",
+            "out_of_scope",
+            suggested_web_lookup(),
+        ),
+        ("What is my current ABB account balance?", "insufficient_evidence", None),
+        (
+            "What is the Tam Visa fee for card 1234 5678 9012 3456?",
+            "insufficient_evidence",
+            suggested_web_lookup(),
+        ),
+        (
+            "What is the Tam Visa fee?",
+            "insufficient_evidence",
+            suggested_web_lookup(phrase="fee for card 1234 5678 9012 3456"),
+        ),
+    ],
+)
+def test_chat_rejects_disallowed_web_proposals(monkeypatch, question, status, proposal):
+    def lookup(request):
+        assert request.url.path == "/internal/search"
+        return httpx.Response(
+            200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
+        )
+
+    monkeypatch.setattr(
+        qa,
+        "generate_answer",
+        AsyncMock(
+            return_value=generation.GenerationResult(
+                status=status,
+                answer="No evidence.",
+                has_enough_evidence=False,
+                web_lookup=proposal,
+            )
+        ),
+    )
+    response = asyncio.run(post_question(question, httpx.MockTransport(lookup)))
+    assert response.status_code == 200
+    assert response.json()["web_search_status"] is None
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected_count"),
+    [
+        ({}, 0),
+        ({"published_only": True}, 1),
+        (
+            {
+                "published_only": True,
+                "effective_from": "2000-01-01",
+                "effective_to": "2001-01-01",
+            },
+            0,
+        ),
+        ({"effective_from": "2000-01-01", "effective_to": "2001-01-01"}, 0),
+        ({"effective_from": "2100-01-01", "effective_to": "ongoing"}, 0),
+        ({"effective_from": "2000-01-01", "effective_to": "ongoing"}, 1),
+    ],
+)
+def test_current_tariff_waits_for_applicable_web_evidence(
+    monkeypatch, metadata, expected_count
+):
+    def lookup(request):
+        if request.url.path == "/internal/search":
+            return httpx.Response(
+                200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
+            )
+        assert request.url.path == "/internal/web-search"
+        return httpx.Response(
+            200,
+            json={
+                "hits": [
+                    {
+                        "chunk_id": "tariff",
+                        "text": "Annual fee: 25 AZN.",
+                        "metadata": {"url": "https://abb-bank.az/tariff", **metadata},
+                    }
+                ]
+            },
+        )
+
+    answer = AsyncMock(
+        return_value=generation.GenerationResult(
+            status="insufficient_evidence",
+            answer="No confirmed current terms.",
+            has_enough_evidence=False,
+            web_lookup=suggested_web_lookup(current=True),
+        )
+    )
+    monkeypatch.setattr(qa, "generate_answer", answer)
+    response = asyncio.run(
+        post_question("What is the Tam Visa fee today?", httpx.MockTransport(lookup))
+    )
+    assert response.status_code == 200
+    assert answer.await_count == 1 + expected_count
+    assert len(answer.await_args.args[1]) == expected_count
+
+
+@pytest.mark.parametrize("web_status", [200, 504])
+def test_partial_answer_keeps_archive_citation(monkeypatch, web_status):
+    def lookup(request):
+        web = request.url.path.endswith("web-search")
+        if web and web_status != 200:
+            return httpx.Response(web_status)
+        hit = {
+            "chunk_id": "new" if web else "old",
+            "text": "Unrelated rate" if web else "Fee in 2024: 12 AZN",
+            "metadata": {"url": "https://abb-bank.az/" + ("new" if web else "old")},
+        }
+        return httpx.Response(
+            200, json={"hits": [hit], "retrieval_ms": 1, "reranking_ms": 2}
+        )
+
+    model = AsyncMock(
+        side_effect=[
+            generation.GeneratedAnswer(
+                status="answered",
+                answer="In 2024 it was 12 AZN [1]. Today's fee is unverified.",
+                cited_source_ids=[1],
+                web_lookup=suggested_web_lookup(combine=True),
+            ),
+            generation.GeneratedAnswer(
+                status="insufficient_evidence",
+                answer="Cannot verify.",
+                cited_source_ids=[],
+                web_lookup=None,
+            ),
+        ]
+    )
+    monkeypatch.setattr(
+        generation, "answer_generator", lambda: SimpleNamespace(ainvoke=model)
+    )
+    response = asyncio.run(
+        post_question("Compare ABB fees in 2024 and today", httpx.MockTransport(lookup))
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["answer_source"] == "rag"
+    assert body["citations"][0]["chunk_id"] == "old"
+    assert "12 AZN" in body["answer"]
+    assert model.await_count == (2 if web_status == 200 else 1)
+
+
+@pytest.mark.parametrize(
+    "error", [generation.InvalidCitationError, generation.InvalidGenerationError]
+)
+def test_generation_errors_logged_without_content(monkeypatch, caplog, error):
+    monkeypatch.setattr(
+        qa, "generate_answer", AsyncMock(side_effect=error("private content"))
+    )
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(
+            200, json={"hits": [], "retrieval_ms": 0, "reranking_ms": 0}
+        )
+    )
+    response = asyncio.run(post_question("sensitive question", transport))
+    assert response.status_code == 502
+    assert error.__name__ in caplog.text
+    assert "private content" not in caplog.text + response.text
+    assert "sensitive question" not in caplog.text
