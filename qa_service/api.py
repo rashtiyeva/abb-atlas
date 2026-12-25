@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from time import perf_counter
+from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
@@ -13,8 +14,14 @@ from langchain_openai.chat_models.base import OpenAIRefusalError
 from openai import APIError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
 
-from qa_service import query, storage
-from qa_service.generation import GenerationResult, answer_generator, generate_answer
+from qa_service import evidence, query, storage
+from qa_service.generation import (
+    DEFAULT_MODEL,
+    GenerationResult,
+    InvalidGenerationError,
+    answer_generator,
+    generate_answer,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -37,6 +44,10 @@ class SearchResult(BaseModel):
     reranking_ms: int
 
 
+class WebSearchResult(BaseModel):
+    hits: list[SearchHit]
+
+
 class ChatResponse(GenerationResult):
     answer_id: str
     conversation_id: str
@@ -45,6 +56,11 @@ class ChatResponse(GenerationResult):
     reranking_ms: int
     generation_ms: int
     total_ms: int
+    answer_source: Literal["rag", "web", "hybrid"] | None
+    web_search_status: (
+        Literal["completed", "incomplete", "timed_out", "unavailable"] | None
+    )
+    web_search_ms: int
 
 
 @asynccontextmanager
@@ -83,6 +99,37 @@ async def search(
         raise HTTPException(502, "Invalid Knowledge Base response") from error
 
 
+async def fetch_web(
+    client: httpx.AsyncClient, lookup: str, request_id: str
+) -> tuple[
+    list[dict], Literal["completed", "incomplete", "timed_out", "unavailable"], int
+]:
+    started = perf_counter()
+    hits = []
+    status = "completed"
+    try:
+        response = await client.post(
+            "/internal/web-search",
+            json={"question": lookup},
+            headers={"X-Request-ID": request_id},
+        )
+        response.raise_for_status()
+        for hit in WebSearchResult.model_validate_json(response.content).hits:
+            hit.metadata["source_type"] = "web"
+            hits.append(hit.model_dump())
+    except httpx.TimeoutException:
+        status = "timed_out"
+    except httpx.HTTPStatusError as error:
+        status = {502: "incomplete", 504: "timed_out"}.get(
+            error.response.status_code, "unavailable"
+        )
+    except (httpx.RequestError, ValueError):
+        status = "unavailable"
+    if status != "completed":
+        logger.warning("Web search status=%s request_id=%s", status, request_id)
+    return hits, status, round((perf_counter() - started) * 1000)
+
+
 @app.post("/api/chat")
 async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     started = perf_counter()
@@ -92,8 +139,11 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     results = None
     result = None
     generation_started = None
-    preparing_query = False
+    stage = "history"
     query_preparation_ms = 0
+    web_search_status = None
+    web_search_ms = 0
+    generation_web_wait_ms = 0
     try:
         turns = []
         if body.conversation_id is not None:
@@ -103,12 +153,18 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 )
             except sqlite3.Error as error:
                 raise HTTPException(503, "Chat storage unavailable") from error
-        preparing_query = True
+        stage = "query"
         query_started = perf_counter() if turns else None
         decision = await query.prepare_query(body.question, turns)
         if query_started is not None:
             query_preparation_ms = round((perf_counter() - query_started) * 1000)
-        preparing_query = False
+        logger.info(
+            "Query request_id=%s action=%s duration_ms=%d",
+            answer_id,
+            decision.action,
+            query_preparation_ms,
+        )
+        stage = "retrieval"
         if decision.action == "clarify":
             result = GenerationResult(
                 status="needs_clarification",
@@ -119,29 +175,101 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
             search_question = (
                 decision.text if decision.action == "search_rewritten" else None
             )
-            results = await search(
-                request.app.state.knowledge_base,
-                search_question or body.question,
-                answer_id,
-            )
+            client = request.app.state.knowledge_base
+            results = await search(client, search_question or body.question, answer_id)
+            rag_hits = [hit.model_dump() for hit in results.hits]
+            stage = "generation"
             generation_started = perf_counter()
             result = await generate_answer(
                 body.question,
-                [hit.model_dump() for hit in results.hits],
+                evidence.select_evidence(rag_hits, []),
                 search_question=search_question,
             )
+            proposal = result.web_lookup
+            lookup = (
+                evidence.public_web_query(
+                    body.question, proposal.entity, proposal.query
+                )
+                if proposal and result.status in {"answered", "insufficient_evidence"}
+                else None
+            )
+            if lookup and proposal:
+                web_hits, web_search_status, web_search_ms = await fetch_web(
+                    client, lookup, answer_id
+                )
+                generation_web_wait_ms = web_search_ms
+                if proposal.requires_current_terms:
+                    web_hits = evidence.current_term_evidence(web_hits)
+                logger.info(
+                    "Web request_id=%s status=%s usable_hits=%d duration_ms=%d",
+                    answer_id,
+                    web_search_status,
+                    len(web_hits),
+                    web_search_ms,
+                )
+                if web_hits:
+                    stage = "final_generation"
+                    partial = (
+                        result
+                        if proposal.include_indexed_evidence
+                        and result.has_enough_evidence
+                        else None
+                    )
+                    result = None
+                    result = await generate_answer(
+                        body.question,
+                        evidence.select_evidence(
+                            rag_hits if proposal.include_indexed_evidence else [],
+                            web_hits,
+                        ),
+                        search_question=search_question,
+                        allow_web_lookup=False,
+                    )
+                    if partial and result.status == "insufficient_evidence":
+                        result = partial
+    except HTTPException as error:
+        logger.warning(
+            "Chat request_id=%s stage=%s http=%d", answer_id, stage, error.status_code
+        )
+        raise
     except APITimeoutError as error:
+        logger.warning("Timeout request_id=%s stage=%s", answer_id, stage)
         detail = (
-            "Query preparation timed out" if preparing_query else "Generation timed out"
+            "Query preparation timed out"
+            if stage == "query"
+            else "Generation timed out"
         )
         raise HTTPException(504, detail) from error
     except OpenAIRefusalError:
         logger.info("Model refused request_id=%s", answer_id)
         raise HTTPException(502, "The model declined to answer this request") from None
-    except (APIError, ValueError) as error:
+    except APIError as error:
+        logger.warning(
+            "Provider request_id=%s stage=%s error=%s status=%s",
+            answer_id,
+            stage,
+            type(error).__name__,
+            getattr(error, "status_code", None),
+        )
+        raise HTTPException(502, "Model provider request failed") from error
+    except InvalidGenerationError as error:
+        logger.warning(
+            "Generation request_id=%s stage=%s error=%s",
+            answer_id,
+            stage,
+            type(error).__name__,
+        )
+        raise HTTPException(502, "Could not generate a verified answer") from error
+    except ValueError as error:
+        logger.warning(
+            "Validation request_id=%s stage=%s error=%s",
+            answer_id,
+            stage,
+            type(error).__name__,
+        )
         detail = (
             "Could not prepare the search query"
-            if preparing_query
+            if stage == "query"
             else "Could not generate a verified answer"
         )
         raise HTTPException(502, detail) from error
@@ -149,7 +277,10 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         finished = perf_counter()
         processing_ms = round((finished - started) * 1000)
         generation_ms = (
-            round((finished - generation_started) * 1000)
+            max(
+                0,
+                round((finished - generation_started) * 1000) - generation_web_wait_ms,
+            )
             if generation_started is not None
             else None
         )
@@ -165,6 +296,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 reranking_ms=results.reranking_ms if results else None,
                 generation_ms=generation_ms,
                 total_ms=processing_ms,
+                web_search_status=web_search_status,
             )
         except sqlite3.Error as error:
             logger.error("Could not save interaction request_id=%s", answer_id)
@@ -182,6 +314,14 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         storage_ms,
         total_ms,
     )
+    logger.info(
+        "Generation request_id=%s model=%s route=%s citations=%d duration_ms=%s",
+        answer_id,
+        os.getenv("OPENAI_GENERATION_MODEL") or DEFAULT_MODEL,
+        result.cited_source_route,
+        len(result.citations),
+        generation_ms,
+    )
     return ChatResponse(
         **result.model_dump(),
         answer_id=answer_id,
@@ -191,4 +331,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         reranking_ms=results.reranking_ms if results else 0,
         generation_ms=generation_ms or 0,
         total_ms=total_ms,
+        answer_source=result.cited_source_route,
+        web_search_status=web_search_status,
+        web_search_ms=web_search_ms,
     )

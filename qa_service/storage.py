@@ -11,7 +11,8 @@ DATABASE = Path(__file__).resolve().parents[1] / "data" / "qa.sqlite3"
 
 def initialize_database() -> None:
     DATABASE.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(DATABASE)) as connection:
+    with closing(sqlite3.connect(DATABASE)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS interactions (
@@ -23,6 +24,7 @@ def initialize_database() -> None:
                 status TEXT NOT NULL,
                 answer_source TEXT,
                 citations_json TEXT NOT NULL,
+                web_search_status TEXT,
                 retrieval_ms INTEGER,
                 reranking_ms INTEGER,
                 generation_ms INTEGER,
@@ -30,6 +32,14 @@ def initialize_database() -> None:
             )
             """
         )
+        columns = {
+            column[1]
+            for column in connection.execute("PRAGMA table_info(interactions)")
+        }
+        if "web_search_status" not in columns:
+            connection.execute(
+                "ALTER TABLE interactions ADD COLUMN web_search_status TEXT"
+            )
         connection.execute(
             """
             CREATE INDEX IF NOT EXISTS interactions_conversation_received
@@ -66,6 +76,7 @@ def save_interaction(
     reranking_ms: int | None,
     generation_ms: int | None,
     total_ms: int,
+    web_search_status: str | None = None,
 ) -> None:
     citations = [item.model_dump() for item in result.citations] if result else []
     with closing(sqlite3.connect(DATABASE)) as connection, connection:
@@ -74,8 +85,8 @@ def save_interaction(
             INSERT INTO interactions (
                 interaction_id, conversation_id, received_at, question, answer,
                 status, answer_source, citations_json,
-                retrieval_ms, reranking_ms, generation_ms, total_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                retrieval_ms, reranking_ms, generation_ms, total_ms, web_search_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 interaction_id,
@@ -84,11 +95,12 @@ def save_interaction(
                 question,
                 result.answer if result else None,
                 result.status if result else "error",
-                "rag" if citations else None,
+                result.cited_source_route if result else None,
                 json.dumps(citations, ensure_ascii=False),
                 retrieval_ms,
                 reranking_ms,
                 generation_ms,
                 total_ms,
+                web_search_status,
             ),
         )
