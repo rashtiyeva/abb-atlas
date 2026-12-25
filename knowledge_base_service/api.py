@@ -1,9 +1,12 @@
+import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from time import perf_counter
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from openai import APITimeoutError, AsyncOpenAI, OpenAIError
 from pydantic import BaseModel, ConfigDict, Field
 
 from knowledge_base_service.rag.config import load_settings
@@ -16,6 +19,10 @@ from knowledge_base_service.rag.retrieval.rerank import (
     RETRIEVAL_DEPTH,
     load_model,
     rerank,
+)
+from knowledge_base_service.web_search.provider import (
+    WebSearchIncompleteError,
+    web_search,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -37,7 +44,13 @@ async def lifespan(app: FastAPI):
         bge_model()
         load_model()
         logger.info("Knowledge Base ready with %d chunks", len(chunks))
-        yield
+        if os.getenv("OPENAI_API_KEY"):
+            async with AsyncOpenAI(timeout=20, max_retries=1) as web_client:
+                app.state.web_client = web_client
+                yield
+        else:
+            app.state.web_client = None
+            yield
 
 
 app = FastAPI(title="ABB Atlas Knowledge Base", lifespan=lifespan)
@@ -69,3 +82,36 @@ def search(body: SearchRequest, request: Request):
         reranking_ms,
     )
     return {"hits": hits, "retrieval_ms": retrieval_ms, "reranking_ms": reranking_ms}
+
+
+@app.post("/internal/web-search")
+async def search_web(body: SearchRequest, request: Request):
+    started = perf_counter()
+    request_id = request.headers.get("X-Request-ID", "-")
+    client = request.app.state.web_client
+    if client is None:
+        logger.warning("Web search disabled request_id=%s", request_id)
+        raise HTTPException(503, "Web search unavailable")
+    try:
+        async with asyncio.timeout(25):
+            hits = await web_search(body.question, client)
+        logger.info(
+            "Web search request_id=%s hits=%d duration_ms=%d",
+            request_id,
+            len(hits),
+            round((perf_counter() - started) * 1000),
+        )
+        return {"hits": hits}
+    except (APITimeoutError, TimeoutError) as error:
+        logger.warning("Web timeout request_id=%s", request_id)
+        raise HTTPException(504, "Web search timed out") from error
+    except WebSearchIncompleteError as error:
+        logger.warning(
+            "Web failure request_id=%s error=%s", request_id, type(error).__name__
+        )
+        raise HTTPException(502, "Web search did not complete") from error
+    except OpenAIError as error:
+        logger.warning(
+            "Web failure request_id=%s error=%s", request_id, type(error).__name__
+        )
+        raise HTTPException(503, "Web search unavailable") from error
