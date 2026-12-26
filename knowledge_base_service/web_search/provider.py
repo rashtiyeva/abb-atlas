@@ -1,3 +1,4 @@
+import logging
 import os
 import re
 from datetime import date
@@ -6,6 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from openai import AsyncOpenAI
+
+logger = logging.getLogger("uvicorn.error")
 
 BANK_DOMAIN = "abb-bank.az"
 MAX_WEB_PAGES = 3
@@ -152,6 +155,7 @@ async def web_search(question: str, client: AsyncOpenAI) -> list[dict]:
     domains = domains_for(question)
     response = await client.responses.create(
         model=os.getenv("OPENAI_GENERATION_MODEL") or "gpt-6.1-terra",
+        service_tier="fast",
         instructions=SYSTEM_PROMPT,
         input=question,
         tools=[{"type": "web_search", "filters": {"allowed_domains": list(domains)}}],
@@ -162,6 +166,10 @@ async def web_search(question: str, client: AsyncOpenAI) -> list[dict]:
         store=False,
     )
     output = response.model_dump()["output"]
+    calls = [item for item in output if item.get("type") == "web_search_call"]
+    logger.info(
+        "Hosted web search status=%s tool_calls=%d", response.status, len(calls)
+    )
     if response.status != "completed" or any(
         part.get("type") == "refusal"
         for item in output
