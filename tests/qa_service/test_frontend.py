@@ -13,12 +13,12 @@ def test_chat_page_and_static_files():
             page = await client.get("/")
             assert page.status_code == 200
             assert page.headers["cache-control"] == "no-cache"
-            assert 'src="/ui/js/app.js?v=upload"' in page.text
-            script = await client.get("/ui/js/app.js?v=upload")
+            assert 'src="/ui/js/app.js?v=sse"' in page.text
+            script = await client.get("/ui/js/app.js?v=sse")
             assert script.headers["cache-control"] == "no-cache"
             assert "refreshAnalytics" in script.text
             cached = await client.get(
-                "/ui/js/app.js?v=upload",
+                "/ui/js/app.js?v=sse",
                 headers={"If-None-Match": script.headers["etag"]},
             )
             assert cached.status_code == 304
@@ -29,6 +29,7 @@ def test_chat_page_and_static_files():
                 "js/chat.js",
                 "js/citations.js",
                 "js/upload.js",
+                "js/progress.js",
                 "css/upload.css",
                 "css/styles.css",
                 "css/chat.css",
