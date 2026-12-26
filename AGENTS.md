@@ -28,6 +28,7 @@ python -m pip install -r requirements.txt -r requirements-dev.txt
 
 ## Workflow
 
+- Use Impeccable when creating or reviewing ABB Atlas user interfaces.
 - Read the closest implementation and tests before editing. Keep the diff focused, preserve existing user changes, and report unrelated issues separately. Clarify only when ambiguity materially affects correctness or scope.
 - Use pytest and mirror source directories in tests. Add or update deterministic tests for changed behavior, including relevant failures and edge cases. Mock external services and model calls in unit tests. Preserve the intent of existing assertions.
 - Do not commit, push, switch branches, merge, or rebase unless explicitly requested. Stage only task-related files. Keep local configuration, generated datasets, indexes, downloaded models, and temporary artifacts out of Git.
