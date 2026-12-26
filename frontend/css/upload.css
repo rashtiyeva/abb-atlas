@@ -1,0 +1,40 @@
+#upload {
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  color: var(--body);
+  background: white;
+  overflow-wrap: anywhere;
+}
+#upload::backdrop { background: #080e3b70; }
+.upload-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: auto;
+  margin: 0 0 .55rem;
+}
+.upload-heading h2 { font-size: 1.35rem; }
+.dataset-list { margin-block: 1.25rem 1rem; border-block: 1px solid var(--line); }
+.dataset-list > div { padding-block: .75rem; }
+.dataset-list > div + div { border-top: 1px solid var(--line); }
+.dataset-list dt { color: var(--ink); font-weight: 700; }
+.dataset-list dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .65rem; margin: .25rem 0 0; }
+#upload-description, .upload-note, #upload-preview { color: var(--muted); }
+.upload-note, #upload-status, #upload-preview { font-size: .9rem; }
+.upload-actions { display: flex; flex-wrap: wrap; gap: .55rem .75rem; margin-top: 1.15rem; }
+#upload button { min-height: 2.75rem; }
+#save-dataset:enabled { border-color: var(--blue); background: var(--blue); color: white; }
+#save-dataset:enabled:hover { background: #004396; }
+#remove-dataset { padding-inline: .35rem; }
+#upload-status:not(:empty), #upload-preview { margin-top: .65rem; }
+@media (max-width: 660px) {
+  header #open-upload { display: inline-flex; min-width: 2.75rem; min-height: 2.75rem; }
+}
+@media (max-width: 420px) {
+  #open-upload span { display: none; }
+}

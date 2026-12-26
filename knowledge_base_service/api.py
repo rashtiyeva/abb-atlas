@@ -41,6 +41,11 @@ async def lifespan(app: FastAPI):
         if point_count(client, collection) != len(chunks):
             raise RuntimeError("Incomplete Qdrant collection for the current corpus")
         app.state.retriever = HybridRetriever(client, collection, chunks)
+        app.state.indexed_dataset = {
+            "name": DEFAULT_INPUT.name,
+            "fingerprint": collection.rsplit("_", 1)[-1],
+            "chunk_count": len(chunks),
+        }
         bge_model()
         load_model()
         logger.info("Knowledge Base ready with %d chunks", len(chunks))
@@ -54,6 +59,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ABB Atlas Knowledge Base", lifespan=lifespan)
+
+
+@app.get("/internal/dataset")
+def active_dataset(request: Request):
+    return request.app.state.indexed_dataset
 
 
 @app.post("/internal/search")
