@@ -96,8 +96,10 @@ async def request_web(question):
         return await client.post("/internal/web-search", json={"question": question})
 
 
-def test_web_search_endpoint_calls_provider_with_domain_filter(monkeypatch):
-    output = provider_output([("Official finding", "https://abbinvest.az/a")])
+def test_web_search_endpoint_calls_provider_with_domain_filter(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="uvicorn.error")
+    output = [{"type": "web_search_call", "action": {"type": "search"}}]
+    output.extend(provider_output([("Official finding", "https://abbinvest.az/a")]))
     create = AsyncMock(
         return_value=SimpleNamespace(
             status="completed", model_dump=lambda: {"output": output}
@@ -124,7 +126,9 @@ def test_web_search_endpoint_calls_provider_with_domain_filter(monkeypatch):
     assert args["instructions"] == web_search.SYSTEM_PROMPT
     assert "## Findings and citations" in args["instructions"]
     assert args["tool_choice"] == "required"
+    assert args["service_tier"] == "fast"
     assert args["store"] is False
+    assert "tool_calls=1" in caplog.text
 
 
 def test_web_search_endpoint_maps_timeout(monkeypatch):
