@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!requirements.txt
+!knowledge_base_service/
+!knowledge_base_service/**
+!qa_service/
+!qa_service/**
+!frontend/
+!frontend/**
+**/__pycache__/
+**/*.py[cod]
