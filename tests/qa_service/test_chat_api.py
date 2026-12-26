@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from langchain_openai.chat_models.base import OpenAIRefusalError
+from openai import RateLimitError
 
 from knowledge_base_service import api as kb
 from qa_service import api as qa
@@ -808,3 +809,37 @@ def test_generation_errors_logged_without_content(monkeypatch, caplog, error):
     assert error.__name__ in caplog.text
     assert "private content" not in caplog.text + response.text
     assert "sensitive question" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("code", "kind", "status", "reason"),
+    [
+        (
+            "credit_balance_exhausted",
+            "insufficient_quota",
+            503,
+            "provider_quota_exhausted",
+        ),
+        ("insufficient_quota", None, 503, "provider_quota_exhausted"),
+        ("rate_limit_exceeded", "requests", 429, "provider_rate_limited"),
+    ],
+)
+def test_provider_limit_response(monkeypatch, caplog, code, kind, status, reason):
+    error = RateLimitError(
+        "sensitive provider detail",
+        response=httpx.Response(
+            429, request=httpx.Request("POST", "https://example.test")
+        ),
+        body={"code": code, "type": kind},
+    )
+    monkeypatch.setattr(qa, "generate_answer", AsyncMock(side_effect=error))
+    transport = httpx.MockTransport(
+        lambda _: httpx.Response(
+            200, json={"hits": [], "retrieval_ms": 0, "reranking_ms": 0}
+        )
+    )
+    response = asyncio.run(post_question("internships", transport))
+    assert response.status_code == status
+    assert response.json() == {"detail": reason}
+    assert reason in caplog.text
+    assert "sensitive provider detail" not in caplog.text
