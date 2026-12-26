@@ -1,4 +1,5 @@
-import { ask, ChatError } from "./api.js";
+import { ask, ChatError } from "./api.js?v=sse";
+import { progressText, questionLanguage } from "./progress.js";
 import { closeInsights, documentCount, duration, element, route, selectAnswer } from "./citations.js";
 
 const main = document.querySelector("main");
@@ -9,6 +10,7 @@ const send = document.querySelector("#send");
 const title = document.querySelector(".toolbar h1");
 let conversationId;
 let pending;
+let lastLanguage = "en";
 
 function inline(parent, text, data) {
   for (const piece of text.split(/(\[\d+\]|\*\*[^*]+\*\*)/g)) {
@@ -115,6 +117,8 @@ async function submit(event) {
   event.preventDefault();
   const question = input.value.trim();
   if (pending || !question) return;
+  const language = questionLanguage(question, lastLanguage);
+  lastLanguage = language;
   pending = new AbortController();
   const { signal } = pending;
   if (main.classList.contains("empty")) {
@@ -123,21 +127,29 @@ async function submit(event) {
     title.title = question;
     input.placeholder = "Ask a follow-up question…";
     document.querySelector(".tabs button").click();
-    document.querySelector("#sources").replaceChildren(element("p", "Waiting for an answer…"));
+    document.querySelector("#sources").replaceChildren(element("p", progressText(language, "received")));
     document.querySelector("#details").replaceChildren();
   }
   const message = element("div", question, "user");
   message.append(element("time", new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })));
-  const waiting = element("div", "ABB Atlas", "waiting");
-  waiting.setAttribute("aria-label", "Waiting for ABB Atlas");
-  waiting.append(element("span"), element("span"), element("span"));
+  const waiting = element("div", null, "waiting");
+  waiting.lang = language;
+  const progress = element("p", progressText(language, "received"));
+  progress.setAttribute("role", "status");
+  const dots = element("span", null, "waiting-dots");
+  dots.setAttribute("aria-hidden", "true");
+  dots.append(element("i"), element("i"), element("i"));
+  waiting.append(progress, dots);
   log.append(message, waiting);
   log.scrollTop = log.scrollHeight;
   input.value = "";
   updateInput();
   input.focus();
   try {
-    const data = await ask(question, conversationId, signal);
+    const data = await ask(question, conversationId, signal, language, stage => {
+      const text = progressText(language, stage);
+      if (text && progress.textContent !== text) progress.textContent = text;
+    });
     if (signal.aborted) return;
     conversationId = data.conversation_id;
     waiting.remove();
@@ -145,18 +157,17 @@ async function submit(event) {
   } catch (error) {
     if (signal.aborted) return;
     waiting.className = "failure";
-    const edit = element("button", "Edit question");
+    const edit = element("button", progressText(language, "edit"));
     edit.onclick = () => {
       if (!input.value) input.value = question;
       updateInput();
       input.focus();
     };
-    waiting.removeAttribute("aria-label");
-    const message = error instanceof ChatError ? error.message : "Unable to get an answer.";
+    const message = error instanceof ChatError ? error.message : progressText(language, "unavailable");
     waiting.setAttribute("role", "alert");
     waiting.replaceChildren(message + " ", edit);
     log.scrollTop = log.scrollHeight;
-    if (!conversationId) document.querySelector("#sources").textContent = "No answer available.";
+    if (!conversationId) document.querySelector("#sources").textContent = progressText(language, "unavailable");
   } finally {
     if (!signal.aborted) {
       pending = null;
@@ -178,6 +189,7 @@ export function initChat() {
     pending?.abort();
     pending = null;
     conversationId = undefined;
+    lastLanguage = "en";
     closeInsights();
     log.replaceChildren();
     main.classList.add("empty");

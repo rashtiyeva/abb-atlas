@@ -49,9 +49,10 @@ textarea::placeholder { color: var(--muted); }
 #send:disabled { opacity: .75; }
 #count { display: block; text-align: right; }
 .waiting, .failure { color: var(--muted); }
-.waiting span { display: inline-block; margin-left: .35rem; width: .44rem; height: .44rem; border-radius: 50%; background: var(--blue); animation: pulse 1s infinite alternate; }
-.waiting span:nth-child(2) { animation-delay: .16s; }
-.waiting span:last-child { animation-delay: .32s; }
+.waiting { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; }
+.waiting-dots i { display: inline-block; margin-left: .35rem; width: .44rem; height: .44rem; border-radius: 50%; background: var(--blue); animation: pulse 1s infinite alternate; }
+.waiting-dots i:nth-child(2) { animation-delay: .16s; }
+.waiting-dots i:last-child { animation-delay: .32s; }
 aside { padding: 1.55rem 1.6rem; background: var(--tint); border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 aside > p, #sources > p { color: var(--muted); font-size: .94rem; }
 .tabs { border-bottom: 1px solid var(--line); gap: 1.25rem; margin-bottom: 1.2rem; }

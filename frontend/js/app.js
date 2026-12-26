@@ -1,5 +1,5 @@
 import { initAnalytics, refreshAnalytics } from "./analytics.js";
-import { initChat } from "./chat.js";
+import { initChat } from "./chat.js?v=sse";
 import { closeInsights, initInsights } from "./citations.js";
 import { initUpload } from "./upload.js";
 

@@ -843,3 +843,120 @@ def test_provider_limit_response(monkeypatch, caplog, code, kind, status, reason
     assert response.json() == {"detail": reason}
     assert reason in caplog.text
     assert "sensitive provider detail" not in caplog.text
+
+
+def test_stream_reports_stages_then_saves_one_cited_answer(database, monkeypatch):
+    async def check():
+        transport = httpx.MockTransport(
+            lambda _: httpx.Response(
+                200, json={"hits": [], "retrieval_ms": 1, "reranking_ms": 2}
+            )
+        )
+        generated = generation.GenerationResult(
+            answer="No verified rate is available.",
+            has_enough_evidence=False,
+            status="insufficient_evidence",
+            web_lookup=generation.WebLookup(
+                entity="ABB Bank",
+                query="Tam Visa current fee",
+                requires_current_terms=True,
+                include_indexed_evidence=False,
+            ),
+        )
+        citation = generation.Citation(
+            id=1, chunk_id="fee", url="https://abb-bank.az/tam-visa", source_type="web"
+        )
+        final = generation.GenerationResult(
+            answer="Published terms are available [1].",
+            has_enough_evidence=True,
+            status="answered",
+            citations=[citation],
+        )
+        generate = AsyncMock(side_effect=[generated, final])
+        monkeypatch.setattr(qa, "generate_answer", generate)
+        hit = {
+            "chunk_id": "fee",
+            "text": "Published terms",
+            "metadata": {
+                "source_type": "web",
+                "url": citation.url,
+                "published_only": True,
+            },
+        }
+        monkeypatch.setattr(
+            qa, "fetch_web", AsyncMock(return_value=([hit], "completed", 20))
+        )
+        async with (
+            httpx.AsyncClient(transport=transport, base_url="http://kb") as source,
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=qa.app), base_url="http://qa"
+            ) as client,
+        ):
+            monkeypatch.setattr(qa.app.state, "knowledge_base", source, raising=False)
+            response = await client.post(
+                "/api/chat/stream", json={"question": "Tam Visa fee today?"}
+            )
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/event-stream")
+        events = read_stream(response)
+        assert events[:-1] == [
+            ("progress", {"stage": stage})
+            for stage in ("received", "archive", "draft", "web", "verify")
+        ]
+        event, payload = events[-1]
+        assert event == "answer"
+        assert payload["answer_source"] == "web"
+        assert payload["citations"][0]["url"] == citation.url
+        assert "web_lookup" not in payload
+        assert generate.await_count == 2
+
+    asyncio.run(check())
+    assert database.execute("SELECT COUNT(*) FROM interactions").fetchone()[0] == 1
+
+
+def read_stream(response):
+    response_text = response.text.replace("\r\n", "\n")
+    events = []
+    for frame in response_text.strip().split("\n\n"):
+        event = next(
+            (line[7:] for line in frame.splitlines() if line.startswith("event: ")),
+            None,
+        )
+        if event:
+            events.append(
+                (
+                    event,
+                    json.loads(
+                        next(
+                            line[6:]
+                            for line in frame.splitlines()
+                            if line.startswith("data: ")
+                        )
+                    ),
+                )
+            )
+    return events
+
+
+def test_stream_error_is_terminal_and_validation_remains_http(monkeypatch):
+    async def check():
+        monkeypatch.setattr(
+            qa,
+            "run_chat",
+            AsyncMock(side_effect=qa.HTTPException(504, "private upstream detail")),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=qa.app), base_url="http://qa"
+        ) as client:
+            invalid = await client.post("/api/chat/stream", json={"question": " "})
+            assert invalid.status_code == 422
+            response = await client.post(
+                "/api/chat/stream", json={"question": "ABB question"}
+            )
+            assert read_stream(response) == [
+                ("progress", {"stage": "received"}),
+                ("error", {"status": 504, "code": None}),
+            ]
+            assert "private" not in response.text
+
+    asyncio.run(check())

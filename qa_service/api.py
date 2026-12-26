@@ -2,7 +2,8 @@ import asyncio
 import logging
 import os
 import sqlite3
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
@@ -12,6 +13,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from langchain_openai.chat_models.base import OpenAIRefusalError
 from openai import APIError, APITimeoutError, RateLimitError
@@ -176,6 +178,18 @@ async def fetch_web(
 
 @app.post("/api/chat")
 async def chat(body: ChatRequest, request: Request) -> ChatResponse:
+    return await run_chat(body, request)
+
+
+async def run_chat(
+    body: ChatRequest,
+    request: Request,
+    progress: Callable[[str], None] | None = None,
+) -> ChatResponse:
+    def emit(stage: str) -> None:
+        if progress is not None:
+            progress(stage)
+
     started = perf_counter()
     received_at = datetime.now(UTC)
     answer_id = str(uuid4())
@@ -198,6 +212,8 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
             except sqlite3.Error as error:
                 raise HTTPException(503, "Chat storage unavailable") from error
         stage = "query"
+        if turns:
+            emit("context")
         query_started = perf_counter() if turns else None
         decision = await query.prepare_query(body.question, turns)
         if query_started is not None:
@@ -220,9 +236,11 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 decision.text if decision.action == "search_rewritten" else None
             )
             client = request.app.state.knowledge_base
+            emit("archive")
             results = await search(client, search_question or body.question, answer_id)
             rag_hits = [hit.model_dump() for hit in results.hits]
             stage = "generation"
+            emit("draft")
             generation_started = perf_counter()
             result = await generate_answer(
                 body.question,
@@ -238,6 +256,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 else None
             )
             if lookup and proposal:
+                emit("web")
                 web_hits, web_search_status, web_search_ms = await fetch_web(
                     client, lookup, answer_id
                 )
@@ -253,6 +272,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                 )
                 if web_hits:
                     stage = "final_generation"
+                    emit("verify")
                     partial = (
                         result
                         if proposal.include_indexed_evidence
@@ -271,6 +291,9 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
                     )
                     if partial and result.status == "insufficient_evidence":
                         result = partial
+    except asyncio.CancelledError:
+        result = None
+        raise
     except HTTPException as error:
         logger.warning(
             "Chat request_id=%s stage=%s http=%d", answer_id, stage, error.status_code
@@ -389,3 +412,43 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         web_search_status=web_search_status,
         web_search_ms=web_search_ms,
     )
+
+
+@app.post("/api/chat/stream", response_class=EventSourceResponse)
+async def chat_stream(
+    body: ChatRequest, request: Request
+) -> AsyncIterator[ServerSentEvent]:
+    events: asyncio.Queue[ServerSentEvent] = asyncio.Queue()
+
+    def progress(stage: str) -> None:
+        events.put_nowait(ServerSentEvent(event="progress", data={"stage": stage}))
+
+    async def process() -> None:
+        try:
+            answer = await run_chat(body, request, progress)
+            events.put_nowait(
+                ServerSentEvent(event="answer", data=answer.model_dump(mode="json"))
+            )
+        except HTTPException as error:
+            code = error.detail if error.detail == "provider_quota_exhausted" else None
+            events.put_nowait(
+                ServerSentEvent(
+                    event="error", data={"status": error.status_code, "code": code}
+                )
+            )
+        except Exception:
+            logger.exception("Unexpected chat stream failure")
+            events.put_nowait(ServerSentEvent(event="error", data={"status": 500}))
+
+    task = asyncio.create_task(process())
+    try:
+        yield ServerSentEvent(event="progress", data={"stage": "received"})
+        while True:
+            event = await events.get()
+            yield event
+            if event.event in {"answer", "error"}:
+                break
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
