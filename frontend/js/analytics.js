@@ -40,7 +40,7 @@ function renderChart(canvasId, labels, data, hasData, durationAxis = false) {
   canvas.parentElement.hidden = !hasData || !window.Chart;
   controls.hidden = canvas.parentElement.hidden;
   empty.hidden = !canvas.parentElement.hidden;
-  if (!window.Chart && hasData) empty.textContent = "Chart unavailable. You can still open the data table below.";
+  if (!window.Chart && hasData) empty.textContent = "Chart unavailable.";
   if (canvas.parentElement.hidden) return;
 
   const stacked = !durationAxis;
@@ -105,19 +105,6 @@ function render(data) {
     { label: "p50", data: rows.map(row => row.p50_ms === null ? null : row.p50_ms / 1000), borderColor: blue, backgroundColor: blue },
     { label: "p95", data: rows.map(row => row.p95_ms === null ? null : row.p95_ms / 1000), borderColor: hybridColor, backgroundColor: hybridColor, borderDash: [5, 4] },
   ], success > 0, true);
-  const body = document.querySelector("#analytics-data tbody");
-  body.replaceChildren();
-  for (const [index, row] of rows.entries()) {
-    const tr = body.insertRow();
-    const heading = document.createElement("th");
-    heading.scope = "row";
-    heading.textContent = labels[index];
-    tr.append(heading);
-    for (const value of [row.rag, row.web, row.hybrid].map(value => counts.format(value)).concat(duration(row.p50_ms), duration(row.p95_ms))) {
-      tr.insertCell().textContent = value;
-    }
-  }
-  document.getElementById("analytics-data").hidden = !total;
 }
 
 export async function refreshAnalytics() {

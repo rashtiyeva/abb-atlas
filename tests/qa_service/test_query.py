@@ -9,6 +9,33 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from qa_service import query
 
 
+@pytest.mark.parametrize(
+    ("question", "expected_start"),
+    [("  HI!  ", "Hello!"), ("Здравствуйте.", "Здравствуйте!"), ("Salam", "Salam!")],
+)
+def test_standalone_greeting_uses_reply_language_without_model(
+    monkeypatch, question, expected_start
+):
+    monkeypatch.setattr(
+        query, "query_model", lambda: pytest.fail("Unexpected model call")
+    )
+    turns = [("What is Tam Visa?", "A debit card.")]
+
+    decision = asyncio.run(query.prepare_query(question, turns))
+
+    assert decision.action == "clarify"
+    assert decision.text.startswith(expected_start)
+    assert "ABB Atlas" in decision.text
+    assert "ABB Bank" in decision.text
+
+
+def test_greeting_followed_by_question_still_searches():
+    decision = asyncio.run(query.prepare_query("Hi, what is the fee for Tam Visa?", []))
+
+    assert decision.action == "search_original"
+    assert decision.text is None
+
+
 def test_history_keeps_three_most_recent_pairs_in_order():
     turns = [(f"Question {index}", "Answer") for index in range(5)]
     actual = query.bounded_history(turns)

@@ -61,9 +61,6 @@
 .chart-controls [data-series="2"], #latency-controls [data-series="1"] { --series: var(--hybrid-series); }
 .analytics-footer { margin-top: 1.15rem; font-size: .86rem; }
 #analytics-summary { color: var(--body); font-variant-numeric: tabular-nums; }
-.chart-data { max-width: 100%; overflow-x: auto; }
-.chart-data table { min-width: 34rem; font-variant-numeric: tabular-nums; }
-#analytics-data summary { display: list-item; }
 @media (max-width: 860px) { .charts { grid-template-columns: 1fr; } }
 @media (max-width: 720px) {
   .dashboard { padding-top: 1.4rem; }
