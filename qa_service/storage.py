@@ -104,3 +104,18 @@ def save_interaction(
                 web_search_status,
             ),
         )
+
+
+def analytics_rows(
+    start: datetime | None, end: datetime
+) -> list[tuple[str, str, str | None, int]]:
+    with closing(sqlite3.connect(DATABASE)) as connection:
+        return connection.execute(
+            """
+            SELECT received_at, status, answer_source, total_ms
+            FROM interactions
+            WHERE received_at >= ? AND received_at <= ?
+            ORDER BY received_at
+            """,
+            (start.isoformat() if start else "", end.isoformat()),
+        ).fetchall()

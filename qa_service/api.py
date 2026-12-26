@@ -17,7 +17,7 @@ from langchain_openai.chat_models.base import OpenAIRefusalError
 from openai import APIError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, ConfigDict, Field
 
-from qa_service import evidence, query, storage
+from qa_service import analytics, evidence, query, storage
 from qa_service.generation import (
     DEFAULT_MODEL,
     GenerationResult,
@@ -94,6 +94,15 @@ app.mount("/ui", FrontendFiles(directory=FRONTEND), name="ui")
 @app.get("/", include_in_schema=False)
 def chat_page():
     return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/analytics")
+def analytics_report(period: analytics.Period = "7d"):
+    try:
+        return analytics.summarize(period)
+    except sqlite3.Error as error:
+        logger.error("Could not read analytics: %s", type(error).__name__)
+        raise HTTPException(503, "Analytics unavailable") from error
 
 
 async def search(

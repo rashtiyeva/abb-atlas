@@ -7,14 +7,16 @@
   <link rel="icon" href="/ui/assets/logo.svg">
   <link rel="stylesheet" href="/ui/css/styles.css">
   <link rel="stylesheet" href="/ui/css/chat.css">
-  <script type="module" src="/ui/js/app.js?v=chat"></script>
+  <link rel="stylesheet" href="/ui/css/analytics.css">
+  <script defer src="/ui/assets/vendor/chart.umd.min.js"></script>
+  <script type="module" src="/ui/js/app.js?v=analytics"></script>
 </head>
 <body>
   <header>
     <div class="brand"><img src="/ui/assets/logo.svg" alt="">ABB Atlas</div>
     <nav aria-label="Workspace">
-      <a href="/" aria-current="page">Chat</a>
-      <button type="button" disabled>Analytics</button>
+      <a href="#chat" id="chat-link" aria-current="page">Chat</a>
+      <a href="#analytics" id="analytics-link">Analytics</a>
     </nav>
 
     <button class="outline" disabled>Upload data</button>
@@ -51,6 +53,67 @@
       <div id="sources"></div>
       <div id="details" hidden></div>
     </aside>
+  </main>
+  <main id="analytics" aria-labelledby="analytics-title" hidden>
+    <div class="dashboard">
+      <div class="analytics-heading">
+        <div>
+          <h1 id="analytics-title">Analytics</h1>
+          <p>Conversation activity and system performance</p>
+        </div>
+        <div class="period-controls" role="group" aria-label="Date range">
+          <button type="button" data-period="today" aria-pressed="false">Today</button>
+          <button type="button" data-period="7d" aria-pressed="true">Last 7 days</button>
+          <button type="button" data-period="all" aria-pressed="false">All time</button>
+        </div>
+      </div>
+      <p id="analytics-status" role="status"></p>
+      <button id="analytics-retry" type="button" class="outline" hidden>Retry</button>
+      <div id="analytics-results" hidden>
+        <dl class="metrics">
+          <div><dt>Total questions</dt><dd id="request-count">—</dd></div>
+          <div><dt>RAG-only answers</dt><dd id="rag-share">—</dd></div>
+          <div><dt>Average latency</dt><dd id="mean-latency">—</dd></div>
+          <div><dt>Technical success rate</dt><dd id="success-share">—</dd></div>
+        </dl>
+        <div class="charts">
+          <section class="chart-panel" aria-labelledby="sources-title">
+            <h2 id="sources-title">Answer sources over time</h2>
+            <p>Answers with cited sources by route</p>
+            <p class="chart-empty" hidden>No cited answers in this period.</p>
+            <div class="chart-frame"><canvas id="sources-chart" role="img" aria-labelledby="sources-title"></canvas></div>
+            <div class="chart-controls" role="group" aria-label="Show or hide answer sources">
+              <button type="button" data-series="0" aria-pressed="true">RAG</button>
+              <button type="button" data-series="1" aria-pressed="true">Web Search</button>
+              <button type="button" data-series="2" aria-pressed="true">Hybrid</button>
+            </div>
+          </section>
+          <section class="chart-panel" aria-labelledby="latency-title">
+            <h2 id="latency-title">Response latency</h2>
+            <p>Median and 95th percentile for successful requests</p>
+            <p class="chart-empty" hidden>No successful requests in this period.</p>
+            <div class="chart-frame"><canvas id="latency-chart" role="img" aria-labelledby="latency-title"></canvas></div>
+            <div class="chart-controls" id="latency-controls" role="group" aria-label="Show or hide latency series">
+              <button type="button" data-series="0" aria-pressed="true">p50</button>
+              <button type="button" data-series="1" aria-pressed="true">p95</button>
+            </div>
+          </section>
+        </div>
+        <div class="analytics-footer">
+          <p id="analytics-summary"></p>
+          <details id="analytics-data">
+            <summary>View chart data (UTC)</summary>
+            <div class="chart-data" role="region" aria-label="Chart data" tabindex="0">
+              <table>
+                <caption>Answer sources and latency by period</caption>
+                <thead><tr><th scope="col">Period</th><th scope="col">RAG</th><th scope="col">Web Search</th><th scope="col">Hybrid</th><th scope="col">p50</th><th scope="col">p95</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
   </main>
 </body>
 </html>

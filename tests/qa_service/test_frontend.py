@@ -13,12 +13,12 @@ def test_chat_page_and_static_files():
             page = await client.get("/")
             assert page.status_code == 200
             assert page.headers["cache-control"] == "no-cache"
-            assert 'src="/ui/js/app.js?v=chat"' in page.text
-            script = await client.get("/ui/js/app.js?v=chat")
+            assert 'src="/ui/js/app.js?v=analytics"' in page.text
+            script = await client.get("/ui/js/app.js?v=analytics")
             assert script.headers["cache-control"] == "no-cache"
-            assert "initChat" in script.text
+            assert "refreshAnalytics" in script.text
             cached = await client.get(
-                "/ui/js/app.js?v=chat",
+                "/ui/js/app.js?v=analytics",
                 headers={"If-None-Match": script.headers["etag"]},
             )
             assert cached.status_code == 304
