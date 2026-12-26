@@ -1,0 +1,50 @@
+:root {
+  --blue: #0057c2;
+  --ink: #080e3b;
+  --body: #17213e;
+  --muted: #536382;
+  --line: #d5dff4;
+  --tint: #f4f7ff;
+  font: 16px/1.5 Inter, "Segoe UI", Arial, sans-serif;
+  color: var(--body);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3, .brand { color: var(--ink); letter-spacing: -.03em; }
+button, textarea, a { font: inherit; color: inherit; }
+a { text-decoration: none; }
+button, nav a, .outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
+  background: transparent; cursor: pointer; border: 0; padding: 0;
+  color: var(--blue); font-weight: 600; transition: background .18s, color .18s;
+}
+button:disabled { cursor: default; color: var(--muted); }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px solid #75afff; outline-offset: 2px; }
+svg { width: 1.2em; height: 1.2em; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+header, .brand, nav, .tabs, .toolbar, .panel-head { display: flex; align-items: center; }
+header { padding: 0 3%; min-height: 5rem; border-bottom: 1px solid var(--line); gap: 3vw; }
+.brand { font-size: 1.55rem; font-weight: 750; gap: .75rem; padding-right: 3vw; border-right: 1px solid var(--line); }
+.brand img { width: 2.65rem; }
+nav { gap: 2.4rem; }
+nav a, .tabs button { padding: .9rem .5rem; border-bottom: 3px solid transparent; }
+nav a[aria-current], .tabs [aria-pressed=true] { border-color: var(--blue); }
+nav a:not([aria-current]) { color: var(--body); }
+nav a:hover { color: var(--blue); }
+.tabs [aria-pressed=false] { color: var(--body); }
+.outline { border: 1px solid #abc5ee; border-radius: .65rem; padding: .5rem 1rem; font-size: .94rem; white-space: nowrap; }
+header .outline { margin-left: auto; }
+.outline:enabled:hover, .tabs button:hover { background: var(--tint); }
+@media (max-width: 660px) {
+  header { min-height: 4rem; gap: .8rem; padding: 0 .9rem; }
+  .brand { font-size: 1.1rem; gap: .34rem; border: 0; padding: 0; }
+  .brand img { width: 1.9rem; }
+  nav { gap: .8rem; font-size: .88rem; }
+  nav a { padding-inline: 0; }
+  header .outline { display: none; }
+  .outline { padding: .45rem .6rem; font-size: .83rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

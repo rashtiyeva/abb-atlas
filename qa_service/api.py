@@ -4,14 +4,17 @@ import os
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from time import perf_counter
 from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_openai.chat_models.base import OpenAIRefusalError
-from openai import APIError, APITimeoutError
+from openai import APIError, APITimeoutError, RateLimitError
 from pydantic import BaseModel, ConfigDict, Field
 
 from qa_service import evidence, query, storage
@@ -75,6 +78,22 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ABB Atlas QA", lifespan=lifespan)
+FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+
+
+class FrontendFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/ui", FrontendFiles(directory=FRONTEND), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+def chat_page():
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 async def search(
@@ -243,6 +262,16 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     except OpenAIRefusalError:
         logger.info("Model refused request_id=%s", answer_id)
         raise HTTPException(502, "The model declined to answer this request") from None
+    except RateLimitError as error:
+        exhausted = error.type == "insufficient_quota" or error.code in (
+            "credit_balance_exhausted",
+            "insufficient_quota",
+        )
+        reason = "provider_quota_exhausted" if exhausted else "provider_rate_limited"
+        logger.warning(
+            "Provider request_id=%s stage=%s reason=%s", answer_id, stage, reason
+        )
+        raise HTTPException(503 if exhausted else 429, reason) from error
     except APIError as error:
         logger.warning(
             "Provider request_id=%s stage=%s error=%s status=%s",
