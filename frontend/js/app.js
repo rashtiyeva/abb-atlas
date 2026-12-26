@@ -1,10 +1,12 @@
 import { initAnalytics, refreshAnalytics } from "./analytics.js";
 import { initChat } from "./chat.js";
 import { closeInsights, initInsights } from "./citations.js";
+import { initUpload } from "./upload.js";
 
 initInsights();
 initChat();
 initAnalytics();
+initUpload();
 
 function showView() {
   const analytics = location.hash === "#analytics";

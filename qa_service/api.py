@@ -105,6 +105,22 @@ def analytics_report(period: analytics.Period = "7d"):
         raise HTTPException(503, "Analytics unavailable") from error
 
 
+class IndexedDataset(BaseModel):
+    name: str
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{24}$")
+    chunk_count: int = Field(gt=0)
+
+
+@app.get("/api/dataset")
+async def active_dataset(request: Request) -> IndexedDataset:
+    try:
+        response = await request.app.state.knowledge_base.get("/internal/dataset")
+        response.raise_for_status()
+        return IndexedDataset.model_validate_json(response.content)
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(503, "Dataset status unavailable") from error
+
+
 async def search(
     client: httpx.AsyncClient, question: str, request_id: str
 ) -> SearchResult:
