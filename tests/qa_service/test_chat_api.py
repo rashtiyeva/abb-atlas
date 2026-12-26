@@ -938,6 +938,36 @@ def read_stream(response):
     return events
 
 
+def test_stream_answers_greeting_without_search_or_generation(database, monkeypatch):
+    search = AsyncMock(side_effect=AssertionError("Unexpected archive search"))
+    generate = AsyncMock(side_effect=AssertionError("Unexpected generation"))
+    monkeypatch.setattr(qa, "search", search)
+    monkeypatch.setattr(qa, "generate_answer", generate)
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=qa.app), base_url="http://qa"
+        ) as client:
+            response = await client.post("/api/chat/stream", json={"question": "hi"})
+
+        assert response.status_code == 200
+        progress, answer = read_stream(response)
+        assert progress == ("progress", {"stage": "received"})
+        event, payload = answer
+        assert event == "answer"
+        assert payload["status"] == "needs_clarification"
+        assert payload["answer"] == (
+            "Hello! I'm ABB Atlas. I can answer questions about ABB Bank. How can I help?"
+        )
+        assert payload["citations"] == []
+        assert payload["answer_source"] is None
+
+    asyncio.run(check())
+    search.assert_not_awaited()
+    generate.assert_not_awaited()
+    assert database.execute("SELECT question FROM interactions").fetchone()[0] == "hi"
+
+
 def test_stream_error_is_terminal_and_validation_remains_http(monkeypatch):
     async def check():
         monkeypatch.setattr(

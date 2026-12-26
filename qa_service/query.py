@@ -14,6 +14,36 @@ HISTORY_TOKENS = 1200
 SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "query.md").read_text(
     encoding="utf-8"
 )
+GREETING_REPLIES = (
+    (
+        {
+            "hi",
+            "hi there",
+            "hello",
+            "hello there",
+            "hey",
+            "good morning",
+            "good afternoon",
+            "good evening",
+        },
+        "Hello! I'm ABB Atlas. I can answer questions about ABB Bank. How can I help?",
+    ),
+    (
+        {
+            "привет",
+            "здравствуй",
+            "здравствуйте",
+            "доброе утро",
+            "добрый день",
+            "добрый вечер",
+        },
+        "Здравствуйте! Я ABB Atlas. Могу ответить на вопросы об ABB Bank. Чем могу помочь?",
+    ),
+    (
+        {"salam", "sabahınız xeyir", "günortanız xeyir", "axşamınız xeyir"},
+        "Salam! Mən ABB Atlasam. ABB Bank haqqında suallarınızı cavablandıra bilərəm. Sizə necə kömək edə bilərəm?",
+    ),
+)
 
 
 class QueryDecision(BaseModel):
@@ -61,6 +91,11 @@ def bounded_history(turns: list[tuple[str, str]]) -> list[dict[str, str]]:
 
 
 async def prepare_query(question: str, turns: list[tuple[str, str]]) -> QueryDecision:
+    greeting = " ".join(question.casefold().split()).strip(" .!?,…")
+    for greetings, reply in GREETING_REPLIES:
+        if greeting in greetings:
+            return QueryDecision(action="clarify", text=reply)
+
     history = bounded_history(turns) if turns else []
     if not history:
         return QueryDecision(action="search_original", text=None)
