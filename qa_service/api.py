@@ -4,12 +4,15 @@ import os
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from time import perf_counter
 from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_openai.chat_models.base import OpenAIRefusalError
 from openai import APIError, APITimeoutError
 from pydantic import BaseModel, ConfigDict, Field
@@ -75,6 +78,22 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ABB Atlas QA", lifespan=lifespan)
+FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
+
+
+class FrontendFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/ui", FrontendFiles(directory=FRONTEND), name="ui")
+
+
+@app.get("/", include_in_schema=False)
+def chat_page():
+    return FileResponse(FRONTEND / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 async def search(

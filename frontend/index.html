@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ABB Atlas · Chat</title>
+  <link rel="icon" href="/ui/assets/logo.svg">
+  <link rel="stylesheet" href="/ui/css/styles.css">
+  <link rel="stylesheet" href="/ui/css/chat.css">
+  <script type="module" src="/ui/js/app.js?v=chat"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/ui/assets/logo.svg" alt="">ABB Atlas</div>
+    <nav aria-label="Workspace">
+      <a href="/" aria-current="page">Chat</a>
+      <button type="button" disabled>Analytics</button>
+    </nav>
+
+    <button class="outline" disabled>Upload data</button>
+  </header>
+  <template id="copy-icon">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+  </template>
+  <main id="chat" class="empty">
+    <section class="workspace" aria-label="Chat">
+      <div class="toolbar">
+        <h1>Conversation</h1>
+        <button id="reset" class="outline"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>New conversation</button>
+      </div>
+      <div id="log" role="log" aria-label="Conversation"></div>
+      <div class="welcome">
+        <img src="/ui/assets/logo.svg" alt="ABB Atlas">
+        <h1>How can I help you today?</h1>
+      </div>
+      <form>
+        <div class="composer">
+          <textarea aria-label="Ask ABB Atlas" rows="1" placeholder="Ask a question about ABB…" maxlength="2000" required></textarea>
+          <button id="send" aria-label="Send message" disabled><svg viewBox="0 0 24 24"><path d="m3 3 18 9-18 9 3-9zM6 12h15"/></svg></button>
+        </div>
+        <small id="count"></small>
+      </form>
+    </section>
+    <aside aria-labelledby="insights">
+      <div class="panel-head"><h2 id="insights">Response insights</h2><button id="close" aria-label="Close response insights">×</button></div>
+      <p>Sources and timing for the selected answer</p>
+      <div class="tabs">
+        <button aria-controls="sources" aria-pressed="true">Sources</button>
+        <button aria-controls="details" aria-pressed="false">Details</button>
+      </div>
+      <div id="sources"></div>
+      <div id="details" hidden></div>
+    </aside>
+  </main>
+</body>
+</html>
