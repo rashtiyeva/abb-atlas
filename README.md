@@ -10,6 +10,14 @@ ABB Atlas answers questions about ABB Bank in Azerbaijani, English, and Russian,
 
 ---
 
+## Demo
+
+
+https://github.com/user-attachments/assets/f44a7d30-734a-4a7b-bdd3-99b30fc2abbd
+
+
+---
+
 ## Microservice architecture
 
 ABB Atlas implements two **FastAPI microservices** that communicate over internal **HTTP JSON APIs**.
@@ -79,11 +87,16 @@ A **Hybrid** answer cites both index and web evidence. For example, an answer ca
 
 Use **Upload data** to save your own prepared `chunks.jsonl` in the browser. Select **Connect to chat** to index it from the UI, then ask questions using your dataset once it shows **Ready**.
 
+<img width="959" height="468" alt="image" src="https://github.com/user-attachments/assets/cd68658f-dbdb-4d68-8c8a-1633491c16db" />
+
+
 ---
 
 ## Analytics
 
 The Chart.js dashboard visualizes interaction counts, cited answer routes, and **p50 and p95 response latency** over time.
+
+<img width="959" height="470" alt="analytics abb atlas" src="https://github.com/user-attachments/assets/31bd6ec5-76a0-435f-9866-61fc40cec417" />
 
 ---
 
