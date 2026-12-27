@@ -1,8 +1,10 @@
+import { datasetId } from "./upload.js";
 import { progressText } from "./progress.js";
 
 export class ChatError extends Error {}
 
 function chatError(language, status, code) {
+  if (status === 409) return new ChatError(progressText(language, "reconnect"));
   const key = code === "provider_quota_exhausted" ? "quota"
     : status === 504 ? "timeout" : status === 429 ? "busy" : "unavailable";
   return new ChatError(progressText(language, key));
@@ -23,7 +25,7 @@ export async function ask(question, conversationId, signal, language, onProgress
   const response = await fetch("/api/chat/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ question, conversation_id: conversationId }),
+    body: JSON.stringify({ question, conversation_id: conversationId, dataset_id: datasetId }),
     signal,
   });
   if (!response.ok) throw chatError(language, response.status);

@@ -78,7 +78,33 @@ function describe(dataset) {
   const size = dataset.size / (1024 * 1024);
   const formatted = size >= 1 ? size.toFixed(1) + " MB"
     : Math.max(1, Math.ceil(dataset.size / 1024)) + " KB";
-  return dataset.name + " · " + number.format(dataset.chunkCount) + " chunks · " + formatted;
+  const unit = dataset.chunkCount === 1 ? " chunk" : " chunks";
+  return dataset.name + " · " + number.format(dataset.chunkCount) + unit + " · " + formatted;
+}
+
+export let datasetId;
+
+export async function connectDataset(dataset) {
+  const response = await fetch("/api/dataset", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-ndjson" },
+    body: dataset.file,
+    signal: AbortSignal.timeout(60000),
+  });
+  if (response.status === 409) throw new Error("Another file is indexing. Try again shortly.");
+  if (!response.ok) throw new Error("Couldn’t start indexing. Please try again.");
+  let job = await response.json();
+  if (job.fingerprint !== dataset.fingerprint) throw new Error("File mismatch. Choose the file again.");
+  while (job.status === "indexing") {
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const result = await fetch("/api/dataset/" + dataset.fingerprint, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!result.ok) throw new Error("Couldn’t check the index. Reconnect to retry.");
+    job = await result.json();
+  }
+  if (job.status !== "ready") throw new Error("Indexing failed. Check the file and reconnect.");
 }
 
 export function initUpload() {
@@ -91,20 +117,57 @@ export function initUpload() {
   const status = document.getElementById("upload-status");
   const defaultState = document.getElementById("dataset-state");
   const savedPanel = document.getElementById("saved-dataset");
+  const connect = document.getElementById("connect-dataset");
+  const useDefault = document.getElementById("use-default");
+  const opener = document.getElementById("open-upload");
   let active;
   let saved;
   let candidate;
 
   function showSaved() {
     savedPanel.hidden = !saved;
-    remove.hidden = !saved;
+    const matchesDefault = saved && active && active.fingerprint === saved.fingerprint;
+    useDefault.hidden = !datasetId;
+    remove.hidden = !saved || Boolean(datasetId);
+    connect.hidden = !saved || Boolean(datasetId) || matchesDefault || Boolean(candidate);
+    save.hidden = Boolean(saved && !candidate);
+    if (active) defaultState.textContent = datasetId ? "Available" : "Active";
     if (!saved) return;
     document.getElementById("saved-name").textContent = describe(saved);
-    document.getElementById("saved-state").textContent = !active
-      ? "Index status unavailable"
-      : active.fingerprint === saved.fingerprint && active.chunk_count === saved.chunkCount
-        ? "Matches active index" : "Index required";
+    document.getElementById("saved-state").textContent = datasetId ? "Active"
+      : matchesDefault ? "Matches active index" : "Saved";
   }
+
+  function switchDataset(id) {
+    datasetId = id;
+    opener.querySelector("span").textContent = id ? "File connected" : "Upload data";
+    opener.setAttribute("aria-label", id ? "Connected dataset: " + saved.name : "Upload data");
+    opener.classList.toggle("connected", Boolean(id));
+    document.getElementById("reset").click();
+    location.hash = "chat";
+    showSaved();
+  }
+
+  connect.onclick = async () => {
+    setBusy(true);
+    status.textContent = "Indexing… You can keep chatting until the file is ready.";
+    try {
+      await connectDataset(saved);
+      switchDataset(saved.fingerprint);
+      status.textContent = "Ready. Your new chat uses the saved file.";
+    } catch (error) {
+      status.textContent = error instanceof TypeError || error.name === "TimeoutError"
+        ? "Connection interrupted. Reconnect to retry." : error.message;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useDefault.onclick = () => {
+    switchDataset(undefined);
+    status.textContent = "Your new chat uses the ABB dataset.";
+    setBusy(false);
+  };
 
   async function refreshIndex() {
     active = null;
@@ -132,19 +195,21 @@ export function initUpload() {
   }
 
   function setBusy(busy) {
+    showSaved();
+    connect.disabled = busy;
+    choose.hidden = Boolean(datasetId);
     choose.disabled = busy;
     remove.disabled = busy;
     save.disabled = busy || !candidate;
   }
 
-  document.getElementById("open-upload").onclick = async () => {
+  opener.onclick = async () => {
     dialog.showModal();
-    refreshIndex();
-    if (choose.disabled) return;
+    if (choose.disabled || datasetId) return;
     setBusy(true);
     status.textContent = "";
     try {
-      saved = await storeDataset();
+      [saved] = await Promise.all([storeDataset(), refreshIndex()]);
       showSaved();
     } catch {
       status.textContent = "Browser storage is unavailable.";

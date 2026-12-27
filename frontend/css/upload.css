@@ -28,8 +28,8 @@
 .upload-note, #upload-status, #upload-preview { font-size: .9rem; }
 .upload-actions { display: flex; flex-wrap: wrap; gap: .55rem .75rem; margin-top: 1.15rem; }
 #upload button { min-height: 2.75rem; }
-#save-dataset:enabled { border-color: var(--blue); background: var(--blue); color: white; }
-#save-dataset:enabled:hover { background: #004396; }
+:is(#save-dataset, #connect-dataset):enabled { border-color: var(--blue); background: var(--blue); color: white; }
+:is(#save-dataset, #connect-dataset):enabled:hover { background: #004396; }
 #remove-dataset { padding-inline: .35rem; }
 #upload-status:not(:empty), #upload-preview { margin-top: .65rem; }
 @media (max-width: 660px) {
@@ -38,3 +38,5 @@
 @media (max-width: 420px) {
   #open-upload span { display: none; }
 }
+
+#open-upload.connected { background: var(--blue); color: white; }

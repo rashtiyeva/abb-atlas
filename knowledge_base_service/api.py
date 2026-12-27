@@ -9,6 +9,7 @@ from fastapi import FastAPI, HTTPException, Request
 from openai import APITimeoutError, AsyncOpenAI, OpenAIError
 from pydantic import BaseModel, ConfigDict, Field
 
+from knowledge_base_service.datasets import UploadedIndex, start_index
 from knowledge_base_service.rag.config import load_settings
 from knowledge_base_service.rag.index import point_count, qdrant_client
 from knowledge_base_service.rag.retrieval.dense import bge_model, encode, load_corpus
@@ -29,6 +30,7 @@ logger = logging.getLogger("uvicorn.error")
 
 
 class SearchRequest(BaseModel):
+    dataset_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
     model_config = ConfigDict(str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=2000)
 
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI):
     with qdrant_client() as client:
         if point_count(client, collection) != len(chunks):
             raise RuntimeError("Incomplete Qdrant collection for the current corpus")
+        app.state.upload = UploadedIndex(client)
         app.state.retriever = HybridRetriever(client, collection, chunks)
         app.state.indexed_dataset = {
             "name": DEFAULT_INPUT.name,
@@ -66,13 +69,28 @@ def active_dataset(request: Request):
     return request.app.state.indexed_dataset
 
 
+app.post("/internal/dataset", status_code=202)(start_index)
+
+
+@app.get("/internal/dataset/{fingerprint}")
+def dataset_status(fingerprint: str, request: Request):
+    return {"status": request.app.state.upload.status(fingerprint)}
+
+
 @app.post("/internal/search")
 def search(body: SearchRequest, request: Request):
     question = body.question
     started = perf_counter()
+    if body.dataset_id:
+        ready = request.app.state.upload.ready
+        if not ready or ready[0] != body.dataset_id:
+            raise HTTPException(409, "Reconnect the saved dataset")
+        retriever = ready[1]
+    else:
+        retriever = request.app.state.retriever
     vector = encode([question])[0]
     try:
-        rankings = request.app.state.retriever.rankings(
+        rankings = retriever.rankings(
             question, vector, RERANK_CANDIDATES, depth=RETRIEVAL_DEPTH
         )
     except httpx.TimeoutException as error:

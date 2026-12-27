@@ -110,7 +110,7 @@
       <h2 id="upload-title">Upload data</h2>
       <button class="outline" aria-label="Close upload">Close</button>
     </form>
-    <p id="upload-description">Save a prepared chunks JSONL file in this browser.</p>
+    <p id="upload-description">Save a chunks JSONL file in this browser, then connect it to chat.</p>
     <dl class="dataset-list">
       <div>
         <dt>ABB dataset</dt>
@@ -121,11 +121,13 @@
         <dd><p id="saved-name"></p><span id="saved-state" class="badge"></span></dd>
       </div>
     </dl>
-    <p class="upload-note">Chat uses the active ABB index. Other datasets can be saved here and need their own index before chat can use them.</p>
+    <p class="upload-note">Connecting sends the file to the server for indexing and starts a new chat in this tab. Uploaded datasets use file sources only.</p>
     <div class="upload-actions">
       <input id="dataset-file" type="file" accept=".jsonl,application/x-ndjson" hidden>
       <button class="outline" id="choose-dataset" type="button">Choose JSONL file</button>
       <button class="outline" id="save-dataset" type="button" disabled>Save dataset</button>
+      <button class="outline" id="connect-dataset" type="button" hidden>Connect to chat</button>
+      <button class="outline" id="use-default" type="button" hidden>Use ABB dataset</button>
       <button id="remove-dataset" type="button" hidden>Remove saved file</button>
     </div>
     <p id="upload-preview" hidden></p>
