@@ -1,5 +1,6 @@
 const messages = {
   en: {
+    reconnect: "Reconnect the file in Upload data or use the ABB dataset.",
     received: "Processing your request…",
     context: "Reviewing the conversation context…",
     archive: "Searching indexed ABB sources…",
@@ -13,6 +14,7 @@ const messages = {
     edit: "Edit question",
   },
   ru: {
+    reconnect: "Подключите файл заново или выберите базу ABB.",
     received: "Обрабатываем ваш запрос…",
     context: "Учитываем контекст диалога…",
     archive: "Ищем информацию в базе знаний ABB…",
@@ -26,6 +28,7 @@ const messages = {
     edit: "Изменить вопрос",
   },
   az: {
+    reconnect: "Faylı yenidən qoşun və ya ABB məlumat bazasını seçin.",
     received: "Sorğunuz emal olunur…",
     context: "Söhbətin konteksti nəzərdən keçirilir…",
     archive: "ABB-nin məlumat bazasında axtarış aparılır…",

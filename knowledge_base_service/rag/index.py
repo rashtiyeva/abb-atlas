@@ -24,8 +24,8 @@ def qdrant_client() -> httpx.Client:
     )
 
 
-def load_chunks(path: Path) -> tuple[str, list[dict]]:
-    raw = path.read_bytes()
+def load_chunks(path: Path | bytes) -> tuple[str, list[dict]]:
+    raw = path if isinstance(path, bytes) else path.read_bytes()
     chunks = []
     seen = set()
     for line in raw.splitlines():
@@ -40,7 +40,7 @@ def load_chunks(path: Path) -> tuple[str, list[dict]]:
         seen.add(chunk_id)
         chunks.append(chunk)
     if not chunks:
-        raise ValueError(f"No chunks in {path}")
+        raise ValueError("No chunks in dataset")
     return f"abb_chunks_e3small_{sha256(raw).hexdigest()[:24]}", chunks
 
 

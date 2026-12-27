@@ -35,6 +35,7 @@ class ChatRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     question: str = Field(min_length=1, max_length=2000)
     conversation_id: UUID | None = None
+    dataset_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{24}$")
 
 
 class SearchHit(BaseModel):
@@ -123,13 +124,58 @@ async def active_dataset(request: Request) -> IndexedDataset:
         raise HTTPException(503, "Dataset status unavailable") from error
 
 
+@app.post("/api/dataset", status_code=202)
+async def upload_dataset(request: Request):
+    if request.headers.get("content-type") != "application/x-ndjson":
+        raise HTTPException(415, "Expected JSONL")
+
+    async def limited_body():
+        size = 0
+        async for block in request.stream():
+            size += len(block)
+            if size > 32 * 1024 * 1024:
+                raise HTTPException(413, "Dataset exceeds 32 MB")
+            yield block
+
+    try:
+        response = await request.app.state.knowledge_base.post(
+            "/internal/dataset", content=limited_body()
+        )
+        if response.status_code in (409, 413):
+            raise HTTPException(response.status_code, "Cannot start indexing")
+        response.raise_for_status()
+        return response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(503, "Indexing unavailable") from error
+
+
+@app.get("/api/dataset/{fingerprint}")
+async def dataset_status(fingerprint: str, request: Request):
+    if len(fingerprint) != 24 or any(c not in "0123456789abcdef" for c in fingerprint):
+        raise HTTPException(422, "Invalid dataset ID")
+    try:
+        response = await request.app.state.knowledge_base.get(
+            f"/internal/dataset/{fingerprint}"
+        )
+        response.raise_for_status()
+        return response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        raise HTTPException(503, "Dataset status unavailable") from error
+
+
 async def search(
-    client: httpx.AsyncClient, question: str, request_id: str
+    client: httpx.AsyncClient,
+    question: str,
+    request_id: str,
+    dataset_id: str | None = None,
 ) -> SearchResult:
     try:
         response = await client.post(
             "/internal/search",
-            json={"question": question},
+            json={
+                "question": question,
+                **({"dataset_id": dataset_id} if dataset_id else {}),
+            },
             headers={"X-Request-ID": request_id},
         )
         response.raise_for_status()
@@ -137,6 +183,8 @@ async def search(
     except httpx.TimeoutException as error:
         raise HTTPException(504, "Knowledge Base timed out") from error
     except httpx.HTTPStatusError as error:
+        if error.response.status_code == 409:
+            raise HTTPException(409, "Reconnect the saved dataset") from error
         status = 504 if error.response.status_code == 504 else 502
         raise HTTPException(status, "Knowledge Base search failed") from error
     except httpx.RequestError as error:
@@ -237,7 +285,9 @@ async def run_chat(
             )
             client = request.app.state.knowledge_base
             emit("archive")
-            results = await search(client, search_question or body.question, answer_id)
+            results = await search(
+                client, search_question or body.question, answer_id, body.dataset_id
+            )
             rag_hits = [hit.model_dump() for hit in results.hits]
             stage = "generation"
             emit("draft")
@@ -246,6 +296,7 @@ async def run_chat(
                 body.question,
                 evidence.select_evidence(rag_hits, []),
                 search_question=search_question,
+                allow_web_lookup=body.dataset_id is None,
             )
             proposal = result.web_lookup
             lookup = (
