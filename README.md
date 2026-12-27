@@ -19,26 +19,7 @@ ABB Atlas implements two **FastAPI microservices** that communicate over interna
 
 The browser receives progress updates and the final answer with citations over **Server-Sent Events (SSE)**.
 
-```mermaid
-flowchart TD
-    UI["Browser · Conversational UI and Analytics"]
-    QA["Q&A microservice · FastAPI"]
-    KB["Knowledge Base microservice · FastAPI"]
-    GPT["OpenAI GPT · Answer generation"]
-    DB[("SQLite · Questions, answers, timestamps")]
-    QD[("Qdrant · Vector database")]
-    WEB["Web Search · Official ABB sources"]
-
-    UI -->|"JSON API and SSE"| QA
-    QA -->|"Internal HTTP JSON API"| KB
-    QA --> GPT
-    QA --> DB
-    KB --> QD
-    KB -->|"On demand"| WEB
-
-    classDef service fill:#e8f1ff,stroke:#0057c2,stroke-width:2px,color:#080e3b;
-    class QA,KB service;
-```
+![ABB Atlas microservice architecture](documents/images/microservice-architecture.png)
 
 ---
 
@@ -46,26 +27,7 @@ flowchart TD
 
 The scraper checks **Wayback Machine** and **Common Crawl** for URLs from a saved ABB sitemap. The prepared corpus is primarily based on Wayback captures.
 
-```mermaid
----
-config:
-  themeVariables:
-    fontSize: "14px"
-  flowchart:
-    diagramPadding: 1
-    padding: 9
-    rankSpacing: 28
----
-flowchart LR
-    SOURCES("Scraper inputs (HTML from URLs, FAQs in HTML, linked PDFs)")
-    MARKDOWN("content_markdown")
-    CHUNKS("chunks.jsonl")
-
-    SOURCES --> MARKDOWN --> CHUNKS
-
-    classDef service fill:#e8f1ff,stroke:#0057c2,stroke-width:2px,color:#080e3b,rx:10px,ry:10px;
-    class SOURCES,MARKDOWN,CHUNKS service;
-```
+![ABB Atlas scraper pipeline from HTML, FAQs, and PDFs to Markdown and chunks.jsonl](documents/images/scraper-pipeline.png)
 
 Markdown preserves headings, FAQs, and tables, while JSONL keeps that content and its source metadata together for chunking and citations.
 
@@ -108,11 +70,14 @@ A **Hybrid** answer cites both index and web evidence. For example, an answer ca
 
 ---
 
-## Storage and data upload
+## Storage
 
 - **Qdrant** stores vector embeddings for semantic search across the ABB corpus.
 - **SQLite** stores questions, answers, timestamps, and processing timings.
-- **IndexedDB** stores a validated copy of an uploaded JSONL dataset in the browser. Chat uses the active server-side index. A different dataset needs its own index.
+
+### Data upload
+
+Use **Upload data** to save your own prepared `chunks.jsonl` in the browser. Select **Connect to chat** to index it from the UI, then ask questions using your dataset once it shows **Ready**.
 
 ---
 
@@ -145,4 +110,4 @@ The [retrieval benchmark](knowledge_base_service/rag/retrieval/evaluation/hybrid
 docker compose up -d --build
 ```
 
-Open [ABB Atlas](http://localhost:8000) to chat with the indexed ABB dataset, or select **Upload data** to save your own prepared JSONL file in the browser (chat requires a matching server-side index).
+Open [ABB Atlas](http://localhost:8000) to chat with the indexed ABB dataset or [connect your own dataset](#data-upload).
