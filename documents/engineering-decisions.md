@@ -132,7 +132,7 @@ Implementation and history. [QA flow](../qa_service/api.py) · [Prompts](../qa_s
 - The hosted lookup later adopted **Terra Fast**, while answer generation continued on its standard tier. One paired DigiDeposit test went from **9.44 s to 5.32 s** for the lookup, with neither run verifying the requested term.
 - On the same 15 live QA scenarios with the 4,543-chunk corpus, strict passes improved from **7/15 to 9/15**, correct statuses from **10/15 to 12/15**, and matched hybrid scenarios from **0/3 to 1/3**. Median web-search time improved from **5.29 s to 4.65 s**, and overall p95 from **13.95 s to 10.85 s** in that before-and-after comparison.
 
-A companion file, `qa-examples.md`, is planned for representative RAG, Web Search, Hybrid, and fallback examples.
+See [QA examples](qa-examples.md) for representative RAG, Web Search, Hybrid, and fallback scenarios.
 
 Implementation and history. [Web adapter](../knowledge_base_service/web_search/provider.py) · [Evidence selection](../qa_service/evidence.py) · [Web search PR](https://github.com/rashtiyeva/abb-atlas/pull/22) · [Terra Fast PR](https://github.com/rashtiyeva/abb-atlas/pull/29)
 
