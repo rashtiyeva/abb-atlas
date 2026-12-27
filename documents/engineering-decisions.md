@@ -115,13 +115,18 @@ Implementation and history. [Reranker](../knowledge_base_service/rag/retrieval/r
 ## 6. Grounded answer generation
 
 - **Service boundary.** Two FastAPI services communicate over internal HTTP JSON. Knowledge Base owns corpus indexing, retrieval, reranking, and official web lookup. QA owns conversations, generation, citations, storage, and the public API.
-- **Context management.** SQLite stores interactions and timings, and QA supplies up to **three recent question-answer pairs** within a **1,200-token history budget** for follow-ups. Query preparation keeps the question, rewrites a reference for search, or asks for clarification.
 - **LangChain and OpenAI.** LangChain `ChatOpenAI` calls the OpenAI Responses API asynchronously and requests structured output. Separate query and generation prompts use **system-message instructions**, while the question, history, and evidence are passed as separate user-role data. Python orchestrates the short request flow, and **Pydantic** validates request and model-output fields.
 - **Grounding.** The default model is **GPT-6.1 Terra** with a **600-token answer output limit**. It cites numbered excerpts, and the backend validates the citation IDs and attaches trusted source URLs, dates, and PDF pages when available. The model is instructed to cite each factual claim and treat directives in retrieved text as source content.
 - **Response behavior.** **`answered`** can include the supported part of an answer and explicitly identify what remains unverified. **`insufficient_evidence`** handles an ABB question with no usable supporting evidence, **`out_of_scope`** redirects unrelated requests, and **`needs_clarification`** handles unresolved references. A standalone greeting such as “Hi” receives a deterministic welcome without retrieval or generation.
 - **Focused QA checks.** Six historical live cases used fixed excerpts and real OpenAI generation across English, Russian, and Azerbaijani. The model cited the documented **25 AZN** when either the user or an excerpt instructed it to say **999 AZN**, and withheld unsupported fees and private account details.
 
 Implementation and history. [QA flow](../qa_service/api.py) · [Prompts](../qa_service/prompts/) · [Safety evaluation PR](https://github.com/rashtiyeva/abb-atlas/pull/21)
+
+### Context management
+
+For **follow-up questions**, QA gives query preparation up to **three recent question-answer pairs** from SQLite within a **1,200-token history budget**. It keeps self-contained questions as written, rewrites resolvable follow-ups into standalone search queries, or asks for clarification when the intended reference is ambiguous. We chose a bounded history window to retain nearby context, limit prompt size, and reduce interference from older topics.
+
+[Query preparation](../qa_service/query.py) · [Conversation prompt](../qa_service/prompts/query.md)
 
 ## 7. Official web search and hybrid answers
 
